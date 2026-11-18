@@ -5,6 +5,7 @@
 import katex from 'katex';
 import docCss from './summary.css?inline';
 import { AiError } from '../ai/provider';
+import { mapLimited } from '../ai/parallel';
 import { createProvider, loadSettings, modelInfo } from '../ai/settings';
 import { loadSummaries, saveSummary, summarizeSection, type SectionSummary, type StoredSummary, type SummaryBlock } from '../ai/summary';
 import type { Section } from '../core/model';
@@ -200,17 +201,19 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
       steps.append(h('li', { 'data-active': 'true' }, text));
     };
     if (settings.provider === 'claude-code') step('Using Claude Code through the Pluset helper. Each section can take a few minutes.');
+    if (settings.parallel > 1 && todo.length > 1) step(`Writing up to ${Math.min(settings.parallel, todo.length)} sections at a time.`);
 
     let done = 0;
     let failed = 0;
     let tokensIn = 0;
     let tokensOut = 0;
     let cost: number | null = 0;
-    for (const section of todo) {
-      if (controller.signal.aborted) break;
+    const signal = controller.signal;
+    await mapLimited(todo, settings.parallel, async (section) => {
+      if (signal.aborted) return;
       fill(section, null, 'working');
       try {
-        const res = await summarizeSection({ section, settings, provider, onProgress: step, signal: controller.signal });
+        const res = await summarizeSection({ section, settings, provider, onProgress: step, signal });
         await saveSummary(res.stored);
         fill(section, res.stored);
         done++;
@@ -218,14 +221,17 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
         tokensOut += res.usage.outputTokens;
         cost = cost === null || res.cost === null ? null : cost + res.cost;
       } catch (e) {
-        if (e instanceof AiError && e.kind === 'cancelled') break;
-        failed++;
         const saved = (await loadSummaries(section.book))[sectionLabel(section)] ?? null;
+        if (e instanceof AiError && e.kind === 'cancelled') {
+          fill(section, saved);
+          return;
+        }
+        failed++;
         if (saved) fill(section, saved);
         else fill(section, null, 'error', errorMessage(e));
         step(`${sectionLabel(section)} failed: ${errorMessage(e)}`);
       }
-    }
+    });
     const cancelled = controller.signal.aborted;
     // Sections still waiting after a cancel go back to their saved version, if any.
     if (cancelled) {

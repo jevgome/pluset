@@ -20,7 +20,14 @@ export interface AiSettings {
   sendImages: boolean;
   /** Claude: if a request is declined, automatically retry on a fallback model. */
   fallbacks: boolean;
+  /** How hard the model thinks: 'default' uses each task's own level (high for writing, medium for reviewing). */
+  effort: EffortSetting;
+  /** How many independent requests (e.g. section summaries) run at the same time. */
+  parallel: number;
 }
+
+export type EffortSetting = 'default' | 'high' | 'medium' | 'low';
+export const MAX_PARALLEL = 3;
 
 export const DEFAULT_SETTINGS: AiSettings = {
   provider: 'claude-code',
@@ -30,6 +37,8 @@ export const DEFAULT_SETTINGS: AiSettings = {
   reviewerModel: 'claude-opus-5-5',
   sendImages: true,
   fallbacks: true,
+  effort: 'default',
+  parallel: 1,
 };
 
 export interface ProviderMeta {
@@ -70,7 +79,9 @@ export async function loadSettings(): Promise<AiSettings> {
   const saved = (got[KEY] ?? {}) as Partial<AiSettings>;
   // Settings saved before the Claude Code provider existed had an API key: keep using the API then.
   const provider = saved.provider ?? (saved.apiKeys?.anthropic ? 'anthropic' : DEFAULT_SETTINGS.provider);
-  return { ...DEFAULT_SETTINGS, ...saved, provider, apiKeys: { ...(saved.apiKeys ?? {}) } };
+  const parallel = Math.min(MAX_PARALLEL, Math.max(1, Math.round(Number(saved.parallel) || 1)));
+  const effort = (['default', 'high', 'medium', 'low'] as const).find((e) => e === saved.effort) ?? 'default';
+  return { ...DEFAULT_SETTINGS, ...saved, provider, effort, parallel, apiKeys: { ...(saved.apiKeys ?? {}) } };
 }
 
 export async function saveSettings(s: AiSettings): Promise<void> {
@@ -89,10 +100,15 @@ export function modelInfo(s: AiSettings, id: string): ModelInfo | undefined {
 export function createProvider(s: AiSettings): AiProvider {
   const key = s.apiKeys[s.provider]?.trim();
   if (!key) throw new Error(`Add your ${providerMeta(s.provider).keyLabel.toLowerCase()} in AI settings first.`);
-  switch (s.provider) {
-    case 'anthropic':
-      return claudeProvider({ apiKey: key, fallbacks: s.fallbacks });
-    case 'claude-code':
-      return claudeCodeProvider({ url: s.helperUrl || DEFAULT_HELPER_URL, token: key });
-  }
+  const provider =
+    s.provider === 'anthropic'
+      ? claudeProvider({ apiKey: key, fallbacks: s.fallbacks })
+      : claudeCodeProvider({ url: s.helperUrl || DEFAULT_HELPER_URL, token: key });
+  return withEffort(provider, s.effort);
+}
+
+/** Applies the effort setting to every request, unless it is 'default'. */
+export function withEffort(provider: AiProvider, effort: EffortSetting): AiProvider {
+  if (effort === 'default') return provider;
+  return { ...provider, requestJson: (req) => provider.requestJson({ ...req, effort }) };
 }

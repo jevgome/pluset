@@ -13,7 +13,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
 
-const VERSION = 1;
+const VERSION = 2;
+/** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
+export const MAX_PARALLEL = 3;
 const MAX_BODY = 8 * 1024 * 1024;
 
 export function loadOrCreateToken(file) {
@@ -52,8 +54,16 @@ async function readJson(req) {
 }
 
 /** Creates the HTTP server. `run` is injectable for tests. */
-export function createHelper({ token, run = runClaude, log = () => {} }) {
-  let queue = Promise.resolve(); // one Claude Code run at a time
+export function createHelper({ token, run = runClaude, log = () => {}, maxParallel = MAX_PARALLEL }) {
+  // Up to `maxParallel` Claude Code runs at a time; the rest wait their turn.
+  let active = 0;
+  const waiting = [];
+  const acquire = () => (active < maxParallel ? (active++, Promise.resolve()) : new Promise((r) => waiting.push(r)));
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
+  };
 
   return createServer(async (req, res) => {
     // Only the extension may call us: browsers attach an Origin to cross-site requests,
@@ -63,7 +73,7 @@ export function createHelper({ token, run = runClaude, log = () => {} }) {
     if (!tokenMatches(req.headers.authorization, token)) return send(res, 401, { error: 'Missing or wrong helper token.' });
 
     const url = new URL(req.url ?? '/', 'http://localhost');
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION, maxParallel });
     if (req.method !== 'POST' || url.pathname !== '/v1/json') return send(res, 404, { error: 'Not found.' });
 
     let body;
@@ -85,15 +95,19 @@ export function createHelper({ token, run = runClaude, log = () => {} }) {
       if (!res.writableEnded) controller.abort();
     });
 
-    const job = queue.then(async () => {
-      if (controller.signal.aborted) throw new ClaudeError('cancelled', 'Cancelled.');
-      log(`→ ${model}${effort ? ` (${effort})` : ''}, ${Math.round(prompt.length / 1000)}k chars`);
-      const started = Date.now();
-      const result = await run({ model, system, schema, effort, prompt, signal: controller.signal });
-      log(`✓ done in ${Math.round((Date.now() - started) / 1000)} s`);
-      return result;
-    });
-    queue = job.catch(() => {});
+    const job = (async () => {
+      await acquire();
+      try {
+        if (controller.signal.aborted) throw new ClaudeError('cancelled', 'Cancelled.');
+        log(`→ ${model}${effort ? ` (${effort})` : ''}, ${Math.round(prompt.length / 1000)}k chars`);
+        const started = Date.now();
+        const result = await run({ model, system, schema, effort, prompt, signal: controller.signal });
+        log(`✓ done in ${Math.round((Date.now() - started) / 1000)} s`);
+        return result;
+      } finally {
+        release();
+      }
+    })();
 
     try {
       send(res, 200, await job);

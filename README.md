@@ -67,6 +67,15 @@ Open **AI settings** at the bottom of the sidebar and choose a provider:
 - **Claude API (API key)** — pay-as-you-go API access, billed separately from subscriptions.
   The key is stored only in this browser and sent only to Anthropic.
 
+Two more settings trade thoroughness and speed:
+
+- **Effort**: how long the model thinks before answering. *Default* keeps each task's own level
+  (high for writing, medium for reviewing); *Medium* or *Low* is faster and uses less of your plan
+  or budget, but may miss details.
+- **Sections at once**: how many section summaries are written at the same time (1 to 3). Total
+  usage is the same; the batch just finishes sooner, with a higher chance of hitting a rate limit.
+  With Claude Code, restart `npm run helper` after updating so the helper accepts parallel runs.
+
 Then either open a section and use **Generate with AI** at the end of it, or tick several
 sections in the library and click **Generate AI problems**. Each run:
 

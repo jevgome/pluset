@@ -132,3 +132,31 @@ describe('helper server', () => {
     expect(await res.json()).toMatchObject({ kind: 'rate_limit' });
   });
 });
+
+describe('helper concurrency', () => {
+  it('runs up to maxParallel Claude Code runs at once and queues the rest', async () => {
+    const token = 't'.repeat(32);
+    let active = 0;
+    let peak = 0;
+    const run = async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 60));
+      active--;
+      return { data: {}, model: 'm', usage: {} };
+    };
+    const server = createHelper({ token, run, maxParallel: 2 });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const body = JSON.stringify({ model: 'claude-opus-5-5', system: 's', schema: { type: 'object' }, prompt: 'p' });
+      const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+      const results = await Promise.all(Array.from({ length: 5 }, () => fetch(`${base}/v1/json`, { method: 'POST', headers, body })));
+      expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+      expect(peak).toBe(2);
+      expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ maxParallel: 2 });
+    } finally {
+      server.close();
+    }
+  });
+});

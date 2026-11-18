@@ -2,7 +2,7 @@
 // Saves on every change and re-renders when the provider changes.
 
 import { checkHelper, DEFAULT_HELPER_URL } from '../ai/claudeCode';
-import { loadSettings, PROVIDERS, providerMeta, saveSettings, type AiSettings, type ProviderId } from '../ai/settings';
+import { loadSettings, MAX_PARALLEL, PROVIDERS, providerMeta, saveSettings, type AiSettings, type EffortSetting, type ProviderId } from '../ai/settings';
 import { h } from './dom';
 
 export async function mountAiSettings(container: HTMLElement): Promise<void> {
@@ -51,6 +51,22 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
       return h('label', { class: 'check' }, c, h('span', {}, label));
     };
 
+    const effortSelect = h(
+      'select',
+      { id: 'ai-effort' },
+      h('option', { value: 'default' }, 'Default (high for writing, medium for reviewing)'),
+      h('option', { value: 'high' }, 'High (most thorough, slowest)'),
+      h('option', { value: 'medium' }, 'Medium (faster)'),
+      h('option', { value: 'low' }, 'Low (fastest, least thorough)'),
+    ) as HTMLSelectElement;
+    effortSelect.value = s.effort;
+    effortSelect.addEventListener('change', () => void update({ effort: effortSelect.value as EffortSetting }));
+
+    const parallelSelect = h('select', { id: 'ai-parallel' }) as HTMLSelectElement;
+    for (let n = 1; n <= MAX_PARALLEL; n++) parallelSelect.append(h('option', { value: String(n) }, n === 1 ? '1 (one after another)' : String(n)));
+    parallelSelect.value = String(s.parallel);
+    parallelSelect.addEventListener('change', () => void update({ parallel: Number(parallelSelect.value) }));
+
     const providerFields: HTMLElement[] = [];
     if (s.provider === 'claude-code') {
       const urlInput = h('input', { type: 'url', spellcheck: 'false', placeholder: DEFAULT_HELPER_URL }) as HTMLInputElement;
@@ -86,8 +102,17 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
       h('label', { class: 'field' }, h('span', {}, meta.keyLabel), keyInput),
       h('p', { class: 'hint' }, 'Stored only in this browser.'),
       ...providerFields,
-      h('label', { class: 'field' }, h('span', {}, 'Model that writes problems'), modelSelect('ai-gen-model', s.generatorModel, 'generatorModel')),
-      h('label', { class: 'field' }, h('span', {}, 'Model that reviews them'), modelSelect('ai-rev-model', s.reviewerModel, 'reviewerModel')),
+      h('label', { class: 'field' }, h('span', {}, 'Model that writes (problems, summaries, cheat sheets)'), modelSelect('ai-gen-model', s.generatorModel, 'generatorModel')),
+      h('label', { class: 'field' }, h('span', {}, 'Model that reviews problems'), modelSelect('ai-rev-model', s.reviewerModel, 'reviewerModel')),
+      h('label', { class: 'field' }, h('span', {}, 'Effort'), effortSelect),
+      h('p', { class: 'hint' }, 'How long the model thinks before answering. Lower is faster and uses less of your plan or budget, but may miss details.'),
+      h('label', { class: 'field' }, h('span', {}, 'Sections at once'), parallelSelect),
+      h(
+        'p',
+        { class: 'hint' },
+        'For summaries: how many sections are written at the same time. Same total usage, finishes sooner, but more likely to hit a rate limit.',
+        s.provider === 'claude-code' ? ' Needs the helper from this version or later (restart "npm run helper").' : '',
+      ),
       status,
     );
   }
