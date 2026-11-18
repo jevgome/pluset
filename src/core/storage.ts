@@ -59,6 +59,17 @@ export const saveZyUnit = (meta: UnitMeta, raw: unknown) => serialized(() => wri
 export const saveSectionUnit = (meta: UnitMeta, section: Section) =>
   serialized(() => writeUnit({ meta, format: 'section', section: { ...section, space: meta.space, unit: meta.unit, source: meta.source } }));
 
+/** Changes a unit's listing details (e.g. its position) without touching its content. */
+export const updateUnitMeta = (space: string, unit: string, patch: Partial<Pick<UnitMeta, 'order' | 'title'>>) =>
+  serialized(async () => {
+    const key = unitStorageKey(space, unit);
+    const rec = (await chrome.storage.local.get(key))[key] as StoredUnit | undefined;
+    if (!rec) return;
+    const meta = { ...rec.meta, ...patch };
+    const index = (await listUnits(space)).map((m) => (m.unit === unit ? meta : m));
+    await chrome.storage.local.set({ [key]: { ...rec, meta }, [indexKey(space)]: index });
+  });
+
 /** The unit as a Section, or null if it's missing or unreadable. */
 export async function loadUnit(space: string, unit: string): Promise<Section | null> {
   const key = unitStorageKey(space, unit);

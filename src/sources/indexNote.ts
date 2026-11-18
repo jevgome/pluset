@@ -10,6 +10,8 @@ export interface IndexLink {
   heading: string | null;
   /** Headings of the index note this link sits under, outermost first. */
   under: string[];
+  /** A linked document (PDF, PowerPoint, Word) rather than a note. */
+  file: boolean;
 }
 
 export interface IndexHeading {
@@ -23,6 +25,8 @@ export interface IndexHeading {
 export const HEADING_SEP = ' › ';
 
 const NOTE_LIKE = /(^|\/)[^/.]+$|\.(md|markdown)$/i; // no extension, or a markdown file
+/** Documents an index may link to besides notes; they're imported like files added by hand. */
+export const DOC_EXT = /\.(pdf|pptx|docx)$/i;
 const plainHeading = (s: string) =>
   s
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
@@ -77,19 +81,22 @@ export function parseIndexNote(md: string): { links: IndexLink[]; headings: Inde
     const text = line.replace(/`[^`\n]+`/g, '');
     const found: { at: number; raw: string }[] = [];
     for (const m of text.matchAll(/!?\[\[([^\]|]+?)(?:\|[^\]]*)?\]\]/g)) found.push({ at: m.index!, raw: m[1]! });
-    for (const m of text.matchAll(/(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\)/g)) {
-      const href = m[1] ?? m[2]!;
+    for (const m of text.matchAll(/(?<!!)\[[^\]]*\]\((?:<([^>]+)>|([^)]+?))(?:\s+"[^"]*")?\)/g)) {
+      const href = (m[1] ?? m[2]!).trim(); // spaces allowed, as Obsidian does
       if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#')) continue; // web and app links
       found.push({ at: m.index!, raw: decode(href) });
     }
     found.sort((a, b) => a.at - b.at);
     for (const f of found) {
-      const { target, heading } = splitTarget(f.raw);
-      if (!target || !NOTE_LIKE.test(target)) continue; // pictures, PDFs and other files
+      const split = splitTarget(f.raw);
+      const target = split.target;
+      const file = DOC_EXT.test(target);
+      if (!target || (!file && !NOTE_LIKE.test(target))) continue; // pictures and other files
+      const heading = file ? null : split.heading; // a PDF's #page=3 still means the whole PDF
       const key = `${target.toLowerCase().replace(/\.(md|markdown)$/i, '')}#${heading?.toLowerCase() ?? ''}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      links.push({ target, heading, under: stack.map((s) => s.text) });
+      links.push({ target, heading, under: stack.map((s) => s.text), file });
     }
   }
   for (const hd of headings) hd.links = links.filter((l) => l.under.join(HEADING_SEP) === hd.path || l.under.join(HEADING_SEP).startsWith(hd.path + HEADING_SEP)).length;

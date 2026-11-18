@@ -10,9 +10,9 @@ import { deleteAssets } from '../core/assets';
 import { deleteFolderHandle, folderAccess, getFolderHandle, pickFolder, saveFolderHandle } from '../core/folderHandles';
 import type { Section } from '../core/model';
 import { newId } from '../core/spaces';
-import { deleteUnit, listUnits, loadUnit, saveSectionUnit, uniqueLabel, type UnitMeta } from '../core/storage';
-import { markdownToUnit } from './fileUnits';
-import { HEADING_SEP, linksInSections, noteSection, parseIndexNote, resolveNotePath, type IndexHeading } from './indexNote';
+import { deleteUnit, listUnits, loadUnit, saveSectionUnit, uniqueLabel, updateUnitMeta, type UnitMeta } from '../core/storage';
+import { fileToUnit, markdownToUnit, type FileUnit } from './fileUnits';
+import { DOC_EXT, HEADING_SEP, linksInSections, noteSection, parseIndexNote, resolveNotePath, type IndexHeading } from './indexNote';
 import { markdownImageRefs } from './markdown';
 import type { SourceAdapter, SyncResult } from './types';
 
@@ -100,7 +100,11 @@ interface Entry {
   heading: string | null;
   /** Index headings it sits under (index mode). */
   under?: string;
+  /** A linked PDF, PowerPoint or Word file, imported like Add files does. */
+  file?: boolean;
 }
+
+const MAX_DOC_BYTES = 200 * 1024 * 1024;
 
 const fileText = async (h: FileSystemFileHandle) => {
   const file = await h.getFile();
@@ -111,13 +115,14 @@ const fileText = async (h: FileSystemFileHandle) => {
 /** What the index note selects: the notes (or note parts) it links to, in order, and the links that lead nowhere. */
 export async function indexEntries(files: Map<string, FileSystemFileHandle>, indexPath: string, sections: string[] | undefined) {
   const notePaths = [...files.keys()].filter((p) => NOTE_EXT.test(p));
+  const docPaths = [...files.keys()].filter((p) => DOC_EXT.test(p));
   const { text } = await fileText(files.get(indexPath)!);
   const parsed = parseIndexNote(text);
   const entries: Entry[] = [];
   const missing: string[] = [];
   const keys = new Set<string>();
   for (const link of linksInSections(parsed.links, sections)) {
-    const path = resolveNotePath(indexPath, link.target, notePaths);
+    const path = link.file ? resolveImagePath(indexPath, link.target, docPaths) : resolveNotePath(indexPath, link.target, notePaths);
     if (!path) {
       missing.push(link.target);
       continue;
@@ -125,7 +130,7 @@ export async function indexEntries(files: Map<string, FileSystemFileHandle>, ind
     const key = link.heading ? `${path}#${link.heading}` : path;
     if (path === indexPath || keys.has(key)) continue;
     keys.add(key);
-    entries.push({ key, path, heading: link.heading, under: link.under.join(HEADING_SEP) });
+    entries.push({ key, path, heading: link.heading, under: link.under.join(HEADING_SEP), file: link.file });
   }
   return { entries, missing, headings: parsed.headings, linkCount: parsed.links.length };
 }
@@ -151,7 +156,7 @@ async function syncFolder(
     const idx = await indexEntries(files, config.indexNote!, config.sections);
     entries = idx.entries;
     if (idx.missing.length) res.failed.push(`Linked from the index but not found: ${idx.missing.slice(0, 8).join(', ')}${idx.missing.length > 8 ? ` and ${idx.missing.length - 8} more` : ''}`);
-    if (!entries.length) res.message = `The index note links to no notes${config.sections?.length ? ' under the chosen headings' : ''}.`;
+    if (!entries.length) res.message = `The index note links to no notes or files${config.sections?.length ? ' under the chosen headings' : ''}.`;
   } else {
     const subfolders = config.subfolders !== false;
     entries = paths
@@ -171,9 +176,43 @@ async function syncFolder(
   const labels = new Set(all.map((m) => m.unit));
   const seen = new Set<string>();
 
-  for (const [i, { key, path, heading }] of entries.entries()) {
+  /** An unchanged unit; it still moves if the index lists it elsewhere now. */
+  const keep = async (old: UnitMeta, order: number) => {
+    res.unchanged!++;
+    if (old.order !== order) await updateUnitMeta(space, old.unit, { order });
+  };
+
+  /** Saves a built unit, replacing the one it came from before (and that one's pictures). */
+  const store = async (old: UnitMeta | undefined, unit: FileUnit, wanted: string, order: number, key: string, version: string) => {
+    const label = old?.unit ?? uniqueLabel(wanted, labels);
+    labels.add(label);
+    if (old) await deleteAssets(unitAssets(await loadUnit(space, old.unit)));
+    const meta: UnitMeta = { space, unit: label, title: unit.title, source: sourceId, order, fetchedAt: new Date().toISOString(), origin: { key, version } };
+    const section: Section = { space, source: sourceId, unit: label, title: unit.title, zyBook: null, chapter: 0, section: 0, subject: null, blocks: unit.blocks };
+    await saveSectionUnit(meta, section);
+    if (old) res.updated++;
+    else res.added++;
+    onProgress(`${old ? '↻' : '✓'} ${key}`);
+  };
+
+  for (const [i, { key, path, heading, file: isDoc }] of entries.entries()) {
     if (signal.aborted) break;
     try {
+      if (isDoc) {
+        // A linked PDF / PowerPoint / Word file: re-imported only when the file changes.
+        const doc = await files.get(path)!.getFile();
+        if (doc.size > MAX_DOC_BYTES) throw new Error('too large (over 200 MB)');
+        seen.add(key);
+        const version = `${doc.lastModified}:${doc.size}`;
+        const old = byKey.get(key);
+        if (old && old.origin!.version === version) {
+          await keep(old, i);
+          continue;
+        }
+        const unit = await fileToUnit(doc, space, onProgress);
+        await store(old, unit, unit.label, i, key, version);
+        continue;
+      }
       const { file, text: whole } = await fileText(files.get(path)!);
       const text = heading ? noteSection(whole, heading) : whole;
       if (text === null) throw new Error(`no heading “${heading}” in this note`);
@@ -190,22 +229,15 @@ async function syncFolder(
       const version = [`${file.lastModified}:${file.size}`, ...[...images.values()].map((f) => `${f.name}:${f.lastModified}:${f.size}`)].join('|');
       const old = byKey.get(key);
       if (old && old.origin!.version === version) {
-        res.unchanged!++;
+        await keep(old, i);
         continue;
       }
-      const label = old?.unit ?? uniqueLabel(heading ? `${noteLabel(path)}${HEADING_SEP}${heading}` : noteLabel(path), labels);
-      labels.add(label);
-      const unit = await markdownToUnit(text, label, space, async (src) => {
+      const wanted = heading ? `${noteLabel(path)}${HEADING_SEP}${heading}` : noteLabel(path);
+      const unit = await markdownToUnit(text, wanted, space, async (src) => {
         const f = images.get(src);
         return f ? new Blob([await f.arrayBuffer()], { type: IMAGE_TYPES[ext(f.name)] }) : null;
       });
-      if (old) await deleteAssets(unitAssets(await loadUnit(space, old.unit)));
-      const meta: UnitMeta = { space, unit: label, title: unit.title, source: sourceId, order: i, fetchedAt: new Date().toISOString(), origin: { key, version } };
-      const section: Section = { space, source: sourceId, unit: label, title: unit.title, zyBook: null, chapter: 0, section: 0, subject: null, blocks: unit.blocks };
-      await saveSectionUnit(meta, section);
-      if (old) res.updated++;
-      else res.added++;
-      onProgress(`${old ? '↻' : '✓'} ${key}`);
+      await store(old, unit, wanted, i, key, version);
     } catch (e) {
       res.failed.push(`${key}: ${message(e)}`);
       if (byKey.has(key)) seen.add(key); // keep what was there before
@@ -370,8 +402,10 @@ function folderForm(config: FolderConfig, onChange: (c: FolderConfig) => void): 
     }
     if (path !== c.indexNote) set({ indexNote: path, sections: [] });
     const idx = await indexEntries(files, path, undefined);
-    const whole = new Set(idx.entries.map((e) => e.path)).size;
-    preview.textContent = `${path} links to ${plural(idx.entries.length, 'note')}${whole < idx.entries.length ? ` (parts of ${whole})` : ''}.${idx.missing.length ? ` ${idx.missing.length} link${idx.missing.length === 1 ? ' leads' : 's lead'} to notes that don’t exist: ${idx.missing.slice(0, 5).join(', ')}${idx.missing.length > 5 ? '…' : ''}.` : ''}`;
+    const linked = idx.entries.filter((e) => !e.file);
+    const docs = idx.entries.length - linked.length;
+    const whole = new Set(linked.map((e) => e.path)).size;
+    preview.textContent = `${path} links to ${plural(linked.length, 'note')}${whole < linked.length ? ` (parts of ${whole})` : ''}${docs ? ` and ${plural(docs, 'PDF or slide file')}` : ''}.${idx.missing.length ? ` ${idx.missing.length} link${idx.missing.length === 1 ? ' leads' : 's lead'} to notes that don’t exist: ${idx.missing.slice(0, 5).join(', ')}${idx.missing.length > 5 ? '…' : ''}.` : ''}`;
     // Count the notes that exist under each heading.
     const headings = idx.headings.map((hd) => ({ ...hd, links: idx.entries.filter((e) => e.under === hd.path || e.under!.startsWith(hd.path + HEADING_SEP)).length }));
     const withLinks = headings.filter((hd) => hd.links > 0);

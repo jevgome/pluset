@@ -29,20 +29,25 @@ Intro: see [[Syllabus]].
 describe('index note', () => {
   const { links, headings } = parseIndexNote(INDEX);
   it('finds note links in order, once each, skipping files, web links, code and comments', () => {
-    expect(links.map((l) => `${l.target}${l.heading ? `#${l.heading}` : ''}`)).toEqual([
+    expect(links.filter((l) => !l.file).map((l) => `${l.target}${l.heading ? `#${l.heading}` : ''}`)).toEqual([
       'Syllabus', 'Pipe flow', 'Bernoulli', 'Week 2/Minor losses.md', 'Pumps#Pump curves', 'Pumps', 'Turbulence',
     ]);
   });
+  it('finds linked PDFs, slides and Word files, ignoring a #page part', () => {
+    const { links: docs } = parseIndexNote('- [[Lecture 3.pdf#page=4]]\n- ![[Week 5.pptx]]\n- [notes](<Handouts/Lab%201.docx>)\n- [[Lecture 3.pdf]]\n- ![[plot.png]]');
+    expect(docs.map((l) => [l.target, l.heading, l.file])).toEqual([['Lecture 3.pdf', null, true], ['Week 5.pptx', null, true], ['Handouts/Lab 1.docx', null, true]]);
+    expect(links.filter((l) => l.file).map((l) => l.target)).toEqual(['Slides/Lecture 1.pdf']);
+  });
   it('knows which headings each link sits under', () => {
     expect(links.find((l) => l.heading === 'Pump curves')!.under).toEqual(['ME 2250', 'Unit 1', 'Week 2']);
-    expect(headings.map((h) => `${h.path}:${h.links}`)).toEqual(['ME 2250:7', 'ME 2250 › Unit 1:5', 'ME 2250 › Unit 1 › Week 2:3', 'ME 2250 › Unit 2:1']);
+    expect(headings.map((h) => `${h.path}:${h.links}`)).toEqual(['ME 2250:8', 'ME 2250 › Unit 1:6', 'ME 2250 › Unit 1 › Week 2:3', 'ME 2250 › Unit 2:1']);
   });
   it('filters by chosen headings (none chosen = all)', () => {
-    expect(linksInSections(links, []).length).toBe(7);
+    expect(linksInSections(links, []).length).toBe(8);
     expect(linksInSections(links, ['ME 2250 › Unit 1 › Week 2']).map((l) => l.target)).toEqual(['Week 2/Minor losses.md', 'Pumps', 'Pumps']);
     expect(linksInSections(links, ['ME 2250 › Unit 2', 'ME 2250 › Unit 1 › Week 2']).length).toBe(4);
     // Everything but Unit 2: the class heading's own links, plus Unit 1 and below.
-    expect(linksInSections(links, ['=ME 2250', 'ME 2250 › Unit 1']).map((l) => l.target)).toEqual(['Syllabus', 'Pipe flow', 'Bernoulli', 'Week 2/Minor losses.md', 'Pumps', 'Pumps']);
+    expect(linksInSections(links, ['=ME 2250', 'ME 2250 › Unit 1']).map((l) => l.target)).toEqual(['Syllabus', 'Pipe flow', 'Bernoulli', 'Slides/Lecture 1.pdf', 'Week 2/Minor losses.md', 'Pumps', 'Pumps']);
   });
 });
 
