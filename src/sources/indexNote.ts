@@ -167,3 +167,12 @@ export function noteSection(md: string, heading: string): string | null {
   }
   return start < 0 ? null : lines.slice(start).join('\n');
 }
+
+/** Documents (PDF, PowerPoint, Word) a note embeds: ![[Lecture 4.pdf]] or ![slides](Lecture 4.pdf). In order, once each. */
+export function embeddedDocs(md: string): string[] {
+  const text = md.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|%%[\s\S]*?%%/g, '');
+  const found: { at: number; target: string }[] = [];
+  for (const m of text.matchAll(/!\[\[([^\]|#]+)[^\]]*\]\]/g)) found.push({ at: m.index!, target: m[1]!.trim() });
+  for (const m of text.matchAll(/!\[[^\]]*\]\((?:<([^>]+)>|([^)]+?))(?:\s+"[^"]*")?\)/g)) found.push({ at: m.index!, target: decode((m[1] ?? m[2]!).trim()).split('#')[0]! });
+  return [...new Set(found.sort((a, b) => a.at - b.at).map((f) => f.target).filter((t) => DOC_EXT.test(t) && !/^[a-z][a-z0-9+.-]*:/i.test(t)))];
+}

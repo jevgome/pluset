@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linksInSections, noteSection, parseIndexNote, resolveNotePath } from '../src/sources/indexNote';
+import { embeddedDocs, linksInSections, noteSection, parseIndexNote, resolveNotePath } from '../src/sources/indexNote';
 
 const INDEX = `---
 tags: [class]
@@ -69,5 +69,12 @@ describe('note sections', () => {
     expect(noteSection(md, 'Pump curves')).toBe('## Pump curves\ncurve text\n### Detail\nmore\n```\n## not a heading\n```');
     expect(noteSection(md, 'cavitation')).toBe('## Cavitation\nbubbles');
     expect(noteSection(md, 'Missing')).toBeNull();
+  });
+});
+
+describe('documents embedded in a note', () => {
+  it('finds embedded PDFs, slides and Word files, not plain links, pictures or code', () => {
+    const md = '# L4\n![[Lecture 4.pdf]]\n![[Lecture 4.pdf#page=3]]\n![slides](<Slides/Week 5.pptx>)\n![h](Handouts/Lab%201.docx)\n[[Other.pdf]]\n![[plot.png]]\n`![[code.pdf]]`\n%%![[hidden.pdf]]%%';
+    expect(embeddedDocs(md)).toEqual(['Lecture 4.pdf', 'Slides/Week 5.pptx', 'Handouts/Lab 1.docx']);
   });
 });

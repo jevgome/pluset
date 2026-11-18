@@ -12,7 +12,7 @@ import type { Section } from '../core/model';
 import { newId } from '../core/spaces';
 import { deleteUnit, listUnits, loadUnit, saveSectionUnit, uniqueLabel, updateUnitMeta, type UnitMeta } from '../core/storage';
 import { fileToUnit, markdownToUnit, type FileUnit } from './fileUnits';
-import { DOC_EXT, HEADING_SEP, linksInSections, noteSection, parseIndexNote, resolveNotePath, type IndexHeading } from './indexNote';
+import { DOC_EXT, embeddedDocs, HEADING_SEP, linksInSections, noteSection, parseIndexNote, resolveNotePath, type IndexHeading } from './indexNote';
 import { markdownImageRefs } from './markdown';
 import type { SourceAdapter, SyncResult } from './types';
 
@@ -135,6 +135,35 @@ export async function indexEntries(files: Map<string, FileSystemFileHandle>, ind
   return { entries, missing, headings: parsed.headings, linkCount: parsed.links.length };
 }
 
+/**
+ * Adds the PDFs, PowerPoints and Word files the notes embed (![[Lecture 4.pdf]]), each
+ * right after the first note that embeds it, unless it's already an item.
+ */
+async function withEmbeddedDocs(entries: Entry[], files: Map<string, FileSystemFileHandle>): Promise<Entry[]> {
+  const docPaths = [...files.keys()].filter((p) => DOC_EXT.test(p));
+  if (!docPaths.length) return entries;
+  const taken = new Set(entries.map((e) => e.key));
+  const out: Entry[] = [];
+  for (const e of entries) {
+    out.push(e);
+    if (e.file) continue;
+    let text: string | null = null;
+    try {
+      const whole = (await fileText(files.get(e.path)!)).text;
+      text = e.heading ? noteSection(whole, e.heading) : whole;
+    } catch {
+      /* reported when the note itself is read */
+    }
+    for (const target of text ? embeddedDocs(text) : []) {
+      const path = resolveImagePath(e.path, target, docPaths);
+      if (!path || taken.has(path)) continue;
+      taken.add(path);
+      out.push({ key: path, path, heading: null, under: e.under, file: true });
+    }
+  }
+  return out;
+}
+
 async function syncFolder(
   space: string,
   sourceId: string,
@@ -165,6 +194,7 @@ async function syncFolder(
       .map((p) => ({ key: p, path: p, heading: null }));
     if (!entries.length) res.message = `No markdown (.md) notes found in ${dir.name}${subfolders ? '' : ' (subfolders are off in Settings)'}.`;
   }
+  entries = await withEmbeddedDocs(entries, files);
   if (entries.length > MAX_NOTES) {
     res.failed.push(`Only the first ${MAX_NOTES} of ${entries.length} notes were read. Use an index note so only this class’s notes are read.`);
     entries = entries.slice(0, MAX_NOTES);
@@ -251,7 +281,7 @@ async function syncFolder(
       await deleteAssets(unitAssets(await loadUnit(space, m.unit)));
       await deleteUnit(space, m.unit);
       res.removed!++;
-      onProgress(`− ${m.origin?.key ?? m.unit} (${useIndex ? 'no longer linked from the index' : 'no longer in the folder'})`);
+      onProgress(`− ${m.origin?.key ?? m.unit} (${useIndex ? 'no longer linked from the index or its notes' : 'no longer in the folder'})`);
     }
   }
   return res;

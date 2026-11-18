@@ -49,7 +49,8 @@ problems, summaries, cheat sheets and practice history.
      (your whole Obsidian vault is fine; Pluset only reads it). Then type the class's **index
      note**: the note that links to all of this class's notes. Only the notes it links to come
      in, in the order they're linked. PDFs, PowerPoints and Word files it links to (`[[Lecture
-     4.pdf]]`, `![[Week 5.pptx]]`) come in too, the same way **Add files** imports them. If the index has headings (e.g. "Exam 1", "Exam 2"), untick
+     4.pdf]]`, `![[Week 5.pptx]]`) come in too, the same way **Add files** imports them, and so
+     do the ones embedded in the class's notes (each right after the note that embeds it). If the index has headings (e.g. "Exam 1", "Exam 2"), untick
      the ones that aren't part of the class, and a link to a heading (`[[Pumps#Pump curves]]`)
      brings in just that part of the note. (Or choose **Every note in the folder** for a folder
      that holds only this class.) Each note becomes an item, with the pictures it uses as figures; Obsidian `![[embeds]]`, `[[links]]` and
