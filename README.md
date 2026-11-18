@@ -15,7 +15,8 @@ except to the sites it collects from and to the AI provider you choose.
 - [x] Milestone 4: AI-generated problems (Claude), with a book-only grounding check
 - [x] Milestone 5: classes with pluggable sources (zyBooks, file upload, custom)
 - [x] Milestone 6: markdown folder source (Obsidian vaults too), synced automatically
-- [ ] Next: automatic sync for HuskyCT slides and OneNote
+- [x] Milestone 7: HuskyCT (Blackboard) course files, synced automatically
+- [ ] Next: automatic sync for OneNote
 
 ## Build
 
@@ -58,7 +59,14 @@ problems, summaries, cheat sheets and practice history.
      brings in new and edited notes and drops ones that are deleted or no longer linked. If Chrome is allowed to keep access
      ("Allow on every visit"), this also happens on its own when you open the class or come back
      to the tab.
-   - **OneNote**, **HuskyCT slides**: automatic sync is coming in the next updates. Save where the notes are now, and add them with **Add files** meanwhile.
+   - **HuskyCT slides**: log into HuskyCT in a tab, open the course, and click **Fill in from my
+     open HuskyCT tab** (or paste the course's link). **Load course contents** lists the course's
+     folders; untick the ones that aren't lecture material (assignments, exams). **Sync**
+     downloads the PDF, PowerPoint (.pptx) and Word (.docx) files in the ticked folders with your
+     HuskyCT login, re-imports files the instructor changed and drops ones they removed. Other
+     files (old .ppt, videos) are listed as skipped. Pluset only reads from HuskyCT. It also checks
+     on its own when you open the class (at most every 30 minutes).
+   - **OneNote**: automatic sync is coming in the next update. Save where the notes are now, and add them with **Add files** meanwhile.
    - **Something else**: describe where the notes live (saved with the class, so automatic
      collection can be added for it later) and add them with **Add files**.
 2. **Add files** takes PDF, PowerPoint (.pptx), Word (.docx), markdown, text and image files,

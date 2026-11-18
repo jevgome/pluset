@@ -1,0 +1,217 @@
+// HuskyCT source: the slides and other documents (PDF, PowerPoint, Word) posted in a
+// HuskyCT course, fetched with the student's HuskyCT login. The student can leave out
+// folders that aren't lecture material. Each Sync brings in new files, re-imports
+// changed ones and drops ones that were removed from the course.
+
+import { h } from '../app/dom';
+import { courseFiles, courseFromOpenTab, courseName, downloadFile, HuskyAuthError, parseCourseLink, walkCourse, type CourseNode, type CourseRef } from '../huskyct/api';
+import { fileToUnit } from './fileUnits';
+import { DOC_EXT } from './indexNote';
+import type { SourceAdapter, SyncResult } from './types';
+import { syncUnits, type SyncItem } from './unitSync';
+
+export interface HuskyConfig {
+  /** The course link as pasted. */
+  courseUrl: string;
+  host: string;
+  courseId: string;
+  courseName: string;
+  /** Folders left out (their content IDs); everything else is synced, including folders added later. */
+  skip: string[];
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const baseName = (name: string) => name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim();
+// Sources saved before sync existed only have the pasted link.
+const refOf = (c: HuskyConfig): CourseRef | null => (c.host && c.courseId ? { host: c.host, courseId: c.courseId } : parseCourseLink(c.courseUrl ?? ''));
+const QUIET_EVERY = 30 * 60_000; // checking on its own: at most every 30 minutes per course
+const lastQuiet = new Map<string, number>();
+
+async function syncCourse(space: string, sourceId: string, c: HuskyConfig, onProgress: (m: string) => void, signal: AbortSignal): Promise<SyncResult> {
+  const res: SyncResult = { added: 0, updated: 0, failed: [], removed: 0, unchanged: 0 };
+  const ref = refOf(c);
+  if (!ref) return { ...res, message: 'Add the course link in this source’s Settings first.' };
+  onProgress(`Reading ${c.courseName || 'the course'} on HuskyCT…`);
+  const tree = await walkCourse(ref, { skip: new Set(c.skip ?? []), signal });
+  res.failed.push(...tree.errors);
+  const listed = await courseFiles(ref, tree.nodes, signal);
+  const readable = listed.files.filter((f) => DOC_EXT.test(f.fileName));
+  const other = listed.files.filter((f) => !DOC_EXT.test(f.fileName));
+  const items: SyncItem[] = readable.map((f) => ({
+    key: f.key,
+    prepare: async () => ({
+      version: f.version,
+      label: baseName(f.fileName),
+      build: async () => {
+        onProgress(`Downloading ${f.fileName}…`);
+        return fileToUnit(await downloadFile(ref, f, signal), space, onProgress);
+      },
+    }),
+  }));
+  await syncUnits({
+    space,
+    sourceId,
+    items,
+    complete: () => tree.complete && listed.complete,
+    goneReason: 'no longer on HuskyCT, or in a folder you left out',
+    name: (key) => readable.find((f) => f.key === key)?.fileName,
+    onProgress,
+    signal,
+    res,
+  });
+  if (other.length) {
+    const kinds = [...new Set(other.map((f) => `.${(f.fileName.split('.').pop() ?? '?').toLowerCase()}`))];
+    res.message = `Skipped ${other.length} file${other.length === 1 ? '' : 's'} Pluset can’t read (${kinds.slice(0, 6).join(', ')}).${kinds.some((k) => k === '.ppt' || k === '.doc') ? ' Old .ppt/.doc files need saving as .pptx/.docx.' : ''}`;
+  }
+  if (!listed.files.length && tree.complete) res.message = 'No files found in this course’s content (outside the folders you left out).';
+  return res;
+}
+
+export const huskyctAdapter: SourceAdapter<HuskyConfig> = {
+  kind: 'huskyct',
+  label: 'HuskyCT slides',
+  description: 'Lecture slides and other files (PDF, PowerPoint, Word) posted in a HuskyCT course, fetched with your HuskyCT login.',
+  status: 'auto',
+  choosable: true,
+  defaults: () => ({ courseUrl: '', host: '', courseId: '', courseName: '', skip: [] }),
+  summary: (c) => {
+    if (!refOf(c)) return c.courseUrl ? 'check the course link in Settings' : 'no course chosen yet';
+    const n = c.skip?.length ?? 0;
+    return `${c.courseName || refOf(c)!.courseId}${n ? ` · ${n} folder${n === 1 ? '' : 's'} left out` : ''}`;
+  },
+  form: huskyForm,
+
+  async sync({ space, source, onProgress, signal }) {
+    try {
+      return await syncCourse(space.id, source.id, source.config, onProgress, signal);
+    } catch (e) {
+      if (e instanceof HuskyAuthError) return { added: 0, updated: 0, failed: [], message: e.message };
+      throw e;
+    }
+  },
+
+  async canSyncQuietly(c) {
+    const ref = refOf(c);
+    if (!ref) return false;
+    const key = `${ref.host}/${ref.courseId}`;
+    if (Date.now() - (lastQuiet.get(key) ?? 0) < QUIET_EVERY) return false;
+    lastQuiet.set(key, Date.now());
+    return true;
+  },
+};
+
+/* ---------- Settings form ---------- */
+
+function huskyForm(config: HuskyConfig, onChange: (c: HuskyConfig) => void): HTMLElement {
+  let c: HuskyConfig = { ...huskyctAdapter.defaults(), ...config, skip: config.skip ?? [] };
+  const set = (patch: Partial<HuskyConfig>) => {
+    c = { ...c, ...patch };
+    onChange(c);
+  };
+  const link = h('input', { type: 'text', placeholder: 'Paste the course’s link from HuskyCT, e.g. https://lms.uconn.edu/ultra/courses/_123456_1/outline', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
+  link.value = c.courseUrl ?? '';
+  const fill = h('button', { type: 'button', class: 'secondary' }, 'Fill in from my open HuskyCT tab') as HTMLButtonElement;
+  const load = h('button', { type: 'button', class: 'secondary' }, 'Load course contents') as HTMLButtonElement;
+  const status = h('p', { class: 'status', role: 'status' });
+  const tree = h('div', { class: 'src-sections' });
+  const say = (text: string, tone: 'ok' | 'error' | 'info' = 'info') => {
+    status.textContent = text;
+    status.dataset.tone = tone;
+  };
+
+  const useLink = (value: string) => {
+    const ref = parseCourseLink(value);
+    if (!ref) {
+      set({ courseUrl: value.trim(), host: '', courseId: '' });
+      tree.replaceChildren();
+      if (value.trim()) say('That doesn’t look like a HuskyCT course link. Open the course on HuskyCT and copy the address from the address bar.', 'error');
+      return false;
+    }
+    const changed = ref.courseId !== c.courseId || ref.host !== c.host;
+    set({ courseUrl: value.trim(), ...ref, ...(changed ? { courseName: '', skip: [] } : {}) });
+    if (changed) tree.replaceChildren();
+    say(`Course ${ref.courseId}. Load its contents to check your login and choose folders.`);
+    return true;
+  };
+  link.addEventListener('change', () => {
+    if (useLink(link.value)) void loadTree();
+  });
+  fill.addEventListener('click', async () => {
+    const ref = await courseFromOpenTab().catch(() => null);
+    if (!ref) return say('No HuskyCT course is open in a tab. Open the course on HuskyCT (lms.uconn.edu) first.', 'error');
+    link.value = `${ref.host}/ultra/courses/${ref.courseId}/outline`;
+    if (useLink(link.value)) void loadTree();
+  });
+  load.addEventListener('click', () => void loadTree());
+
+  async function loadTree(): Promise<void> {
+    const ref = refOf(c);
+    if (!ref) return say('Paste the course link first.', 'error');
+    load.disabled = true;
+    say('Reading the course on HuskyCT…');
+    try {
+      const name = await courseName(ref);
+      const { nodes, complete } = await walkCourse(ref, { onFolder: (t) => say(`Reading ${t}…`) });
+      if (name) set({ courseName: name });
+      const folders = nodes.filter((n) => n.folder);
+      say(`${name ? `${name}: ` : ''}${folders.length} folder${folders.length === 1 ? '' : 's'}${complete ? '' : ' (some couldn’t be opened)'}. Files in ticked folders are synced.`, 'ok');
+      tree.replaceChildren(folderPicker(nodes));
+    } catch (e) {
+      say(message(e), 'error');
+    } finally {
+      load.disabled = false;
+    }
+  }
+
+  function folderPicker(nodes: CourseNode[]): HTMLElement {
+    const folders = nodes.filter((n) => n.folder);
+    const top = nodes.filter((n) => !n.path.length && !n.folder).length;
+    if (!folders.length) return h('p', { class: 'hint' }, 'This course has no folders; every file in it is synced.');
+    const skip = new Set(c.skip);
+    // Each folder's ancestors, by ID, to tick and untick whole branches.
+    const byPath = new Map<string, CourseNode>();
+    const parents = new Map<string, string[]>();
+    for (const f of folders) {
+      byPath.set([...f.path, f.title].join('\u0000'), f);
+      const ids: string[] = [];
+      for (let i = 1; i <= f.path.length; i++) {
+        const p = byPath.get(f.path.slice(0, i).join('\u0000'));
+        if (p) ids.push(p.id);
+      }
+      parents.set(f.id, ids);
+    }
+    const boxes = folders.map((f) => {
+      const box = h('input', { type: 'checkbox' }) as HTMLInputElement;
+      box.checked = !skip.has(f.id) && !parents.get(f.id)!.some((p) => skip.has(p));
+      return { f, box };
+    });
+    const save = () => {
+      // Store only the outermost unticked folders: what's inside them is skipped with them.
+      const off = new Set(boxes.filter((b) => !b.box.checked).map((b) => b.f.id));
+      set({ skip: [...off].filter((id) => !parents.get(id)!.some((p) => off.has(p))) });
+    };
+    for (const b of boxes)
+      b.box.addEventListener('change', () => {
+        for (const o of boxes) if (parents.get(o.f.id)!.includes(b.f.id)) o.box.checked = b.box.checked;
+        save();
+      });
+    return h(
+      'div',
+      { class: 'field' },
+      h('span', {}, 'Folders to sync (untick ones that aren’t lecture material, like assignments or exams):'),
+      ...boxes.map(({ f, box }) => h('label', { class: 'check', style: `margin-left: ${f.path.length * 18}px` }, box, ` ${f.title}`)),
+      top ? h('p', { class: 'hint' }, `Files placed directly in the course (not in a folder) are always synced.`) : '',
+    );
+  }
+
+  if (c.courseId) say(c.courseName ? `${c.courseName}. Load its contents to change which folders are synced.` : `Course ${c.courseId}.`);
+  return h(
+    'div',
+    { class: 'src-form' },
+    h('p', { class: 'hint' }, 'Log into HuskyCT in another tab and open the course. Pluset uses that login to read the course’s files; it never changes anything on HuskyCT.'),
+    h('label', { class: 'field' }, h('span', {}, 'Course link'), link),
+    h('div', { class: 'src-folder' }, fill, load),
+    status,
+    tree,
+  );
+}

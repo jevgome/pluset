@@ -30,11 +30,14 @@ export async function syncUnits(opts: {
   complete: () => boolean;
   /** Why a removed item is gone, e.g. "no longer in the folder". */
   goneReason: string;
+  /** How to name an item in the log (default: its key; undefined: the item's label). */
+  name?: (key: string) => string | undefined;
   onProgress: (m: string) => void;
   signal: AbortSignal;
   res: SyncResult;
 }): Promise<SyncResult> {
   const { space, sourceId, items, onProgress, signal, res } = opts;
+  const name = (k: string, label?: string) => (opts.name ? (opts.name(k) ?? label ?? k) : k);
   res.removed ??= 0;
   res.unchanged ??= 0;
   const all = await listUnits(space);
@@ -64,9 +67,9 @@ export async function syncUnits(opts: {
       await saveSectionUnit(meta, section);
       if (old) res.updated++;
       else res.added++;
-      onProgress(`${old ? '↻' : '✓'} ${item.key}`);
+      onProgress(`${old ? '↻' : '✓'} ${name(item.key)}`);
     } catch (e) {
-      res.failed.push(`${item.key}: ${message(e)}`);
+      res.failed.push(`${name(item.key)}: ${message(e)}`);
       if (old) seen.add(item.key); // keep what was there before
     }
   }
@@ -77,7 +80,7 @@ export async function syncUnits(opts: {
       await deleteAssets(unitAssets(await loadUnit(space, m.unit)));
       await deleteUnit(space, m.unit);
       res.removed!++;
-      onProgress(`− ${m.origin?.key ?? m.unit} (${opts.goneReason})`);
+      onProgress(`− ${m.origin ? name(m.origin.key, m.unit) : m.unit} (${opts.goneReason})`);
     }
   }
   return res;

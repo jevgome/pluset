@@ -48,10 +48,6 @@ export const onenoteAdapter = planned('onenote', 'OneNote', 'A OneNote notebook 
   { key: 'notebookUrl', label: 'Notebook link (optional)', placeholder: 'Paste the notebook or section link from OneNote for the web' },
 ]);
 
-export const huskyctAdapter = planned('huskyct', 'HuskyCT slides', 'Lecture slides (PDF or PowerPoint) posted on HuskyCT.', [
-  { key: 'courseUrl', label: 'Course link (optional)', placeholder: 'Paste the HuskyCT course page link' },
-]);
-
 export const customAdapter: SourceAdapter<Record<string, string>> = {
   kind: 'custom',
   label: 'Something else',

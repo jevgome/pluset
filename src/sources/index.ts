@@ -1,7 +1,8 @@
 // The registry of source kinds. A new kind of content storage = one adapter here.
 
 import { folderAdapter } from './folder';
-import { customAdapter, filesAdapter, huskyctAdapter, onenoteAdapter } from './simple';
+import { huskyctAdapter } from './huskyct';
+import { customAdapter, filesAdapter, onenoteAdapter } from './simple';
 import type { SourceAdapter } from './types';
 import { zybooksAdapter } from './zybooks';
 

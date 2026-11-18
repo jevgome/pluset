@@ -21,6 +21,8 @@
     "https://learn.zybooks.com/*",
     "https://zyserver.zybooks.com/*",
     "https://zytools.zybooks.com/*",
+    "https://lms.uconn.edu/*",
+    "https://huskyct.uconn.edu/*",
     "https://api.anthropic.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
