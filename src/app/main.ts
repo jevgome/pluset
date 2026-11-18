@@ -4,7 +4,7 @@ import './styles.css';
 import { listAiProblems } from '../ai/store';
 import { watchAssetImages } from '../core/assets';
 import { ensureMigrated } from '../core/migrate';
-import type { Section } from '../core/model';
+import { titleAddsToLabel, type Section } from '../core/model';
 import type { SessionOrder } from '../core/progress';
 import { getCurrentSpaceId, getSpace, listSpaces, setCurrentSpaceId, updateSpace, type Space } from '../core/spaces';
 import { deleteUnit, listUnits, loadUnit, type UnitMeta } from '../core/storage';
@@ -111,7 +111,23 @@ async function switchClass(id: string | null) {
   await refreshLibrary();
   if (space) showEmpty();
   else welcome();
+  void syncQuietly();
 }
+
+/** Syncs the sources that can sync without asking (a notes folder Chrome lets Pluset view), so edited notes show up on their own. */
+let lastQuiet = 0;
+async function syncQuietly() {
+  if (!space) return;
+  lastQuiet = Date.now();
+  for (const src of space.sources) {
+    const adapter = adapterFor(src.kind);
+    if (src.lastSync && adapter.canSyncQuietly && (await adapter.canSyncQuietly(src.config as never))) await syncSource(src.id, true);
+  }
+}
+// Coming back to the tab (e.g. after editing notes) checks again.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - lastQuiet > 15_000) void syncQuietly();
+});
 
 function welcome() {
   openClassWizard(viewerPanel(), (s) => void switchClass(s.id).then(() => afterCreate(s)));
@@ -187,22 +203,35 @@ function renderSources() {
 }
 
 let syncing = false;
-async function syncSource(sourceId: string) {
+/** Syncs one source. `quiet` (on its own, not clicked): says nothing unless something changed or failed. */
+async function syncSource(sourceId: string, quiet = false) {
   if (!space || syncing) return;
   const src = space.sources.find((s) => s.id === sourceId);
   if (!src) return;
   const adapter = adapterFor(src.kind);
   if (!adapter.sync) return;
   syncing = true;
-  syncLog.replaceChildren();
-  log(`Syncing ${src.name}…`);
+  const held: string[] = [];
+  const say = quiet ? (m: string) => void held.push(m) : (m: string) => log(m);
+  if (!quiet) {
+    syncLog.replaceChildren();
+    log(`Syncing ${src.name}…`);
+  }
   const controller = new AbortController();
   try {
-    const res = await adapter.sync({ space, source: src as never, onProgress: (m) => log(m), signal: controller.signal });
-    if (res.message) log(res.message, res.added || res.updated ? 'info' : 'error');
+    const res = await adapter.sync({ space, source: src as never, onProgress: say, signal: controller.signal });
+    const changed = res.added + res.updated + (res.removed ?? 0);
+    if (quiet && !changed && !res.failed.length) return;
+    if (quiet) {
+      syncLog.replaceChildren();
+      log(`${src.name} changed since last time:`);
+      held.filter((m) => /^[✓↻−]/.test(m)).forEach((m) => log(m));
+    }
+    if (res.message) log(res.message, changed || res.unchanged ? 'info' : 'error');
     for (const f of res.failed) log(`✗ ${f}`, 'error');
-    if (res.added || res.updated) {
-      log(`Done: ${plural(res.added + res.updated, 'item')} synced.`, 'ok');
+    if (changed || res.unchanged) {
+      const parts = [res.added && `${res.added} new`, res.updated && `${res.updated} updated`, res.removed && `${res.removed} removed`, res.unchanged && `${res.unchanged} unchanged`].filter(Boolean);
+      log(res.unchanged === undefined ? `Done: ${plural(res.added + res.updated, 'item')} synced.` : `Done: ${parts.join(', ')}.`, 'ok');
       await updateSpace(space.id, (s) => ({ ...s, sources: s.sources.map((x) => (x.id === src.id ? { ...x, lastSync: new Date().toISOString() } : x)) }));
     }
   } catch (e) {
@@ -262,7 +291,7 @@ async function refreshLibrary() {
         updateButtons();
       });
       boxes.push(box);
-      const showTitle = m.title && m.title !== m.unit;
+      const showTitle = titleAddsToLabel(m.unit, m.title);
       const open = h('button', { type: 'button', class: 'library__open', title: `${m.unit}${showTitle ? ` ${m.title}` : ''}` }, h('span', { class: 'library__num' }, m.unit), showTitle ? ` ${m.title}` : '');
       if (m.unit === openUnit) open.setAttribute('aria-current', 'true');
       open.addEventListener('click', () => void openSection(m));
@@ -382,4 +411,5 @@ void (async () => {
   await refreshLibrary();
   if (space) showEmpty();
   else welcome();
+  void syncQuietly();
 })();

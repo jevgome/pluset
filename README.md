@@ -14,7 +14,8 @@ except to the sites it collects from and to the AI provider you choose.
 - [x] Milestone 3: practice sessions across sections, with progress tracking
 - [x] Milestone 4: AI-generated problems (Claude), with a book-only grounding check
 - [x] Milestone 5: classes with pluggable sources (zyBooks, file upload, custom)
-- [ ] Next: automatic sync for a markdown folder, HuskyCT slides and OneNote
+- [x] Milestone 6: markdown folder source (Obsidian vaults too), synced automatically
+- [ ] Next: automatic sync for HuskyCT slides and OneNote
 
 ## Build
 
@@ -44,8 +45,14 @@ problems, summaries, cheat sheets and practice history.
    - **zyBooks**: enter the book code (or fill it in from your open zyBooks tab) and the
      sections to capture (`8.5`, `8.1-8.4`, or `8` for a whole chapter). **Sync** captures them
      with your zyBooks login.
-   - **OneNote**, **Folder of markdown files**, **HuskyCT slides**: automatic sync is coming in
-     the next updates. Save where the notes are now, and add them with **Add files** meanwhile.
+   - **Folder of markdown files**: **Choose folder** and pick the folder with the class's `.md`
+     notes (an Obsidian vault, or a folder inside one). Pluset only reads it. Each note becomes an
+     item, with the pictures it uses as figures; Obsidian `![[embeds]]`, `[[links]]` and
+     `%%comments%%` are understood, and hidden folders such as `.obsidian` are skipped. **Sync**
+     brings in new and edited notes and drops deleted ones. If Chrome is allowed to keep access
+     ("Allow on every visit"), this also happens on its own when you open the class or come back
+     to the tab.
+   - **OneNote**, **HuskyCT slides**: automatic sync is coming in the next updates. Save where the notes are now, and add them with **Add files** meanwhile.
    - **Something else**: describe where the notes live (saved with the class, so automatic
      collection can be added for it later) and add them with **Add files**.
 2. **Add files** takes PDF, PowerPoint (.pptx), Word (.docx), markdown, text and image files,

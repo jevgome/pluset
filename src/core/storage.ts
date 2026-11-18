@@ -20,6 +20,8 @@ export interface UnitMeta {
   fetchedAt: string;
   /** zyBooks units: where it came from, for recapturing and the on-page buttons. */
   zy?: { book: string; chapter: number; section: number };
+  /** Units from files a source re-reads (markdown folder): which file, and a fingerprint to spot edits. */
+  origin?: { key: string; version: string };
 }
 
 type StoredUnit = { meta: UnitMeta } & ({ format: 'zybooks'; raw: unknown } | { format: 'section'; section: Section });

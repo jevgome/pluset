@@ -48,10 +48,6 @@ export const onenoteAdapter = planned('onenote', 'OneNote', 'A OneNote notebook 
   { key: 'notebookUrl', label: 'Notebook link (optional)', placeholder: 'Paste the notebook or section link from OneNote for the web' },
 ]);
 
-export const markdownAdapter = planned('markdown', 'Folder of markdown files', 'Notes as .md files in a folder on your computer (e.g. an Obsidian vault).', [
-  { key: 'folder', label: 'Folder path (optional)', placeholder: 'e.g. C:\\Users\\me\\Notes\\ME2250 or /home/me/notes/me2250' },
-]);
-
 export const huskyctAdapter = planned('huskyct', 'HuskyCT slides', 'Lecture slides (PDF or PowerPoint) posted on HuskyCT.', [
   { key: 'courseUrl', label: 'Course link (optional)', placeholder: 'Paste the HuskyCT course page link' },
 ]);

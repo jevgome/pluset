@@ -7,7 +7,7 @@ import { decodeXml, docxXmlToText } from '../ai/studyGuide';
 import { putAsset } from '../core/assets';
 import type { Block, ImageRef, Section } from '../core/model';
 import { readZip } from '../core/zip';
-import { markdownTitle, markdownToHtml } from './markdown';
+import { markdownImageRefs, markdownTitle, markdownToHtml } from './markdown';
 
 export const FILE_ACCEPT = '.pdf,.pptx,.docx,.md,.markdown,.txt,.text,.tex,.png,.jpg,.jpeg,.gif,.webp,.json';
 
@@ -28,16 +28,23 @@ class Blocks {
   list: Block[] = [];
   assets: string[] = [];
   private id = 1;
-  constructor(private space: string) {}
+  constructor(readonly space: string) {}
 
   html(html: string): void {
     if (!html.trim()) return;
-    this.list.push({ kind: 'text', id: this.id++, caption: '', activityType: null, body: { html, images: [] } });
+    // Pictures inside the text are listed too, so they're cleaned up with the unit.
+    const images: ImageRef[] = [...html.matchAll(/<img src="(asset:[^"]*)" alt="([^"]*)"/g)].map((m, k) => ({ id: `inline-${this.id}-${k}`, url: m[1]!, alt: unescape(m[2]!) }));
+    this.list.push({ kind: 'text', id: this.id++, caption: '', activityType: null, body: { html, images } });
   }
 
   async figure(blob: Blob, label: string, caption: string): Promise<void> {
     const url = await putAsset(this.space, blob);
     this.assets.push(url);
+    this.figureAt(url, label, caption);
+  }
+
+  /** A figure for an image already in the asset store. */
+  figureAt(url: string, label: string, caption: string): void {
     const id = `img-${this.id}`;
     const image: ImageRef = { id, url, alt: caption || label };
     this.list.push({
@@ -53,6 +60,7 @@ class Blocks {
   }
 }
 
+const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const baseName = (name: string) => name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
 
 export async function fileToUnit(file: File, space: string, onProgress: (m: string) => void = () => {}): Promise<FileUnit> {
@@ -72,7 +80,8 @@ export async function fileToUnit(file: File, space: string, onProgress: (m: stri
   } else if (['md', 'markdown', 'txt', 'text', 'tex'].includes(ext) || file.type.startsWith('text/')) {
     const text = await file.text();
     title = markdownTitle(text) ?? label;
-    b.html(ext === 'tex' ? `<pre>${escape(text)}</pre>` : markdownToHtml(text));
+    if (ext === 'tex') b.html(`<pre>${escape(text)}</pre>`);
+    else await markdownBlocks(text, b);
   } else {
     throw new Error(`Pluset can't read .${ext} files yet. Use PDF, PowerPoint (.pptx), Word (.docx), markdown, text or images.`);
   }
@@ -85,6 +94,41 @@ export function textToUnit(text: string, label: string): FileUnit {
   const b = new Blocks('');
   b.html(markdownToHtml(text));
   return { label, title: markdownTitle(text) ?? label, blocks: b.list, assets: [] };
+}
+
+/** Finds the image file a note refers to (a relative path, or an Obsidian file name), or null. */
+export type ImageResolver = (src: string) => Promise<Blob | null>;
+
+/** A markdown note as a unit, with the pictures it refers to. */
+export async function markdownToUnit(md: string, label: string, space: string, resolveImage?: ImageResolver): Promise<FileUnit> {
+  const b = new Blocks(space);
+  await markdownBlocks(md, b, resolveImage);
+  if (!b.list.length) b.html('<p><i>(This note is empty.)</i></p>');
+  return { label, title: markdownTitle(md) ?? label, blocks: b.list, assets: b.assets };
+}
+
+async function markdownBlocks(md: string, b: Blocks, resolveImage?: ImageResolver): Promise<void> {
+  const urls = new Map<string, string>();
+  const names = new Map<string, string>();
+  if (resolveImage) {
+    for (const src of markdownImageRefs(md)) {
+      if (/^(https?|data|file):/i.test(src)) continue;
+      const blob = await resolveImage(src).catch(() => null);
+      if (!blob) continue;
+      const url = await putAsset(b.space, blob);
+      b.assets.push(url);
+      urls.set(src, url);
+      names.set(url, baseName(src.split(/[\\/]/).pop() ?? src));
+    }
+  }
+  const html = markdownToHtml(md, { image: (src) => urls.get(src) ?? (/^https?:/i.test(src) ? src : null) });
+  // A picture on a line of its own becomes a figure, shown and sent to the AI like a book's figures.
+  let n = 0;
+  html.split(/<p>(<img src="asset:[^"]*" alt="[^"]*">)<\/p>/).forEach((part, i) => {
+    if (i % 2 === 0) return b.html(part);
+    const [, url, alt] = /src="([^"]*)" alt="([^"]*)"/.exec(part)!;
+    b.figureAt(url!, String(++n), unescape(alt!) || names.get(url!) || '');
+  });
 }
 
 /* ---------- PDF: each page's text, plus an image of the page ---------- */

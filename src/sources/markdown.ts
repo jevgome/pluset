@@ -1,7 +1,49 @@
-// Markdown → HTML for notes (uploaded .md files now, the markdown-folder source
-// later). Covers what course notes use: headings, paragraphs, lists, emphasis, code,
+// Markdown → HTML for notes (uploaded .md files and the markdown-folder source).
+// Covers what course notes use: headings, paragraphs, lists, emphasis, code,
 // links, images, pipe tables, blockquotes, rules, and LaTeX math ($…$, $$…$$,
-// \(…\), \[…\]) kept intact for KaTeX. The result is sanitized when rendered.
+// \(…\), \[…\]) kept intact for KaTeX, plus Obsidian's ![[embeds]], [[wikilinks]] and
+// %%comments%%. The result is sanitized when rendered.
+
+/** ![alt](path), ![alt](<path with spaces>), with an optional "title". Run on escaped text, so < > are entities. */
+const IMAGE_RE = /!\[([^\]]*)\]\((?:&lt;(.+?)&gt;|([^)\s]+))(?:\s+"[^"]*")?\)/g;
+const imageSrc = (raw: string) => {
+  const s = raw.replace(/&amp;/g, '&');
+  try {
+    return decodeURI(s);
+  } catch {
+    return s;
+  }
+};
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+
+/**
+ * Obsidian syntax as plain markdown: ![[pic.png|300]] → ![](<pic.png>), ![[Note]] and
+ * [[Note|alias]] → their text, %%comments%% dropped.
+ */
+export function fromObsidian(md: string): string {
+  // Code is left alone: [[1, 2]] in Python is a list, not a link.
+  return md
+    .split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)/)
+    .map((part, i) => (i % 2 ? part : obsidianText(part)))
+    .join('');
+}
+
+function obsidianText(md: string): string {
+  return md
+    .replace(/%%[\s\S]*?%%/g, '')
+    .replace(/!\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, target: string, alias?: string) =>
+      IMAGE_EXT.test(target.trim()) ? `![${/^\d+(x\d+)?$/.test(alias ?? '') ? '' : (alias ?? '')}](<${target.trim()}>)` : `*${(alias || target).trim()}*`,
+    )
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_, target: string, alias?: string) => (alias || target.replace(/#\^?/, ' › ')).trim());
+}
+
+/** Image references in a markdown note (after Obsidian syntax is converted), in order. */
+export function markdownImageRefs(md: string): string[] {
+  const text = fromObsidian(md).replace(/```[\s\S]*?```|`[^`\n]+`/g, '');
+  const escaped = text.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return [...new Set([...escaped.matchAll(IMAGE_RE)].map((m) => imageSrc(m[2] ?? m[3] ?? '')))];
+}
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -21,7 +63,8 @@ function inline(text: string, opts: MarkdownOptions): string {
     .replace(/\\\(([\s\S]+?)\\\)/g, (_, m: string) => keep(`\\(${escape(m)}\\)`))
     .replace(/(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (_, pre: string, m: string) => `${pre}${keep(`\\(${escape(m)}\\)`)}`);
   s = escape(s)
-    .replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (_, alt: string, src: string) => {
+    .replace(IMAGE_RE, (_, alt: string, angled?: string, plain?: string) => {
+      const src = imageSrc(angled ?? plain ?? '');
       const url = opts.image ? opts.image(src, alt) : src;
       return url ? keep(`<img src="${url.replace(/"/g, '&quot;')}" alt="${alt.replace(/"/g, '&quot;')}">`) : alt ? `[image: ${alt}]` : '';
     })
@@ -36,7 +79,7 @@ const isTableDivider = (l: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)
 const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
 
 export function markdownToHtml(md: string, opts: MarkdownOptions = {}): string {
-  const lines = md.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '').split('\n'); // drop YAML front matter
+  const lines = fromObsidian(md.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '')).split('\n'); // drop YAML front matter
   const out: string[] = [];
   let i = 0;
   const para: string[] = [];

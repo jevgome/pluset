@@ -4,7 +4,7 @@
 // panel that generates *new* versions, with solutions available after an attempt.
 
 import type { Block, ChallengeBlock, ChallengeElement, Section } from '../core/model';
-import { sectionLabel } from '../core/model';
+import { sectionLabel, titleAddsToLabel } from '../core/model';
 import { challengeTextEl, h, inRows, richEl, typeset, type Child } from './dom';
 import { practicePanel } from './practice';
 
@@ -141,7 +141,7 @@ export function renderSection(section: Section): HTMLElement {
   const root = h(
     'article',
     { class: 'zy-section' },
-    h('h2', { class: 'zy-section__title' }, section.title && section.title !== sectionLabel(section) ? `${sectionLabel(section)} ${section.title}` : sectionLabel(section)),
+    h('h2', { class: 'zy-section__title' }, titleAddsToLabel(sectionLabel(section), section.title) ? `${sectionLabel(section)} ${section.title}` : sectionLabel(section)),
     h(
       'p',
       { class: 'zy-section__summary' },

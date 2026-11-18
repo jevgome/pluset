@@ -168,5 +168,8 @@ export interface Section {
 /** How a unit is labeled (and keyed) within its class. */
 export const sectionLabel = (s: { unit: string }) => s.unit;
 
+/** Whether a unit's title adds anything to its label (not for "Lecture 1 Pipe flow" titled "Pipe flow"). */
+export const titleAddsToLabel = (unit: string, title: string | null | undefined) => !!title && !unit.toLowerCase().includes(title.toLowerCase().trim());
+
 /** The label a zyBooks section gets by default ("8.5"). */
 export const zyLabel = (chapter: number, section: number) => `${chapter}.${section}`;

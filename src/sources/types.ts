@@ -15,6 +15,10 @@ export interface SyncResult {
   added: number;
   updated: number;
   failed: string[];
+  /** Units dropped because their file is gone. */
+  removed?: number;
+  /** Units already up to date. */
+  unchanged?: number;
   /** Shown to the student after syncing (e.g. why nothing was synced). */
   message?: string;
 }
@@ -38,4 +42,8 @@ export interface SourceAdapter<C = Record<string, unknown>> {
   /** One line describing a configured source, e.g. "UCONNME2250 · 8.1-8.4". */
   summary(config: C): string;
   sync?(ctx: SyncContext<C>): Promise<SyncResult>;
+  /** Whether sync can run now without asking the student anything (then Pluset syncs on its own when the class is opened or the tab comes back). */
+  canSyncQuietly?(config: C): Promise<boolean>;
+  /** Cleans up what the source keeps outside its settings, when it's removed. */
+  forget?(config: C): Promise<void>;
 }
