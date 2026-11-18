@@ -60,18 +60,19 @@ describe('study guide files', () => {
 describe('cheat sheet', () => {
   const guide: StudyGuide = { name: 'guide.pdf', text: 'Topic 1', pdf: 'JVBERi0=', image: null, pages: 2 };
 
-  it('sends the PDF itself to the Claude API and its text to Claude Code', () => {
-    const api = guideContent(guide, { ...DEFAULT_SETTINGS, provider: 'anthropic' });
-    expect(api.some((p) => p.type === 'document')).toBe(true);
-    const cc = guideContent(guide, { ...DEFAULT_SETTINGS, provider: 'claude-code' });
-    expect(cc).toHaveLength(1);
-    expect(cc[0]).toMatchObject({ type: 'text' });
-    expect((cc[0] as { text: string }).text).toContain('Topic 1');
+  it('sends the PDF itself to both providers, or its text when sending files is off', () => {
+    for (const provider of ['anthropic', 'claude-code'] as const) {
+      expect(guideContent(guide, { ...DEFAULT_SETTINGS, provider }).some((p) => p.type === 'document')).toBe(true);
+    }
+    const text = guideContent(guide, { ...DEFAULT_SETTINGS, sendImages: false });
+    expect(text).toHaveLength(1);
+    expect((text[0] as { text: string }).text).toContain('Topic 1');
   });
 
-  it('refuses an image-only guide for a text-only model', () => {
+  it('refuses an image-only guide when sending files is off', () => {
     const img: StudyGuide = { ...guide, text: '', pdf: null, image: { mediaType: 'image/png', data: 'x' } };
-    expect(() => guideContent(img, { ...DEFAULT_SETTINGS, provider: 'claude-code' })).toThrow(/image/);
+    expect(guideContent(img, DEFAULT_SETTINGS).some((p) => p.type === 'image')).toBe(true);
+    expect(() => guideContent(img, { ...DEFAULT_SETTINGS, sendImages: false })).toThrow(/image/);
   });
 
   it('cleans model output', () => {

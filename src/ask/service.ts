@@ -22,7 +22,7 @@ async function capture(msg: Extract<AskMessage, { type: 'pluset:ask:capture' }>,
     const why = message(e);
     return {
       ok: false,
-      error: /permission|activeTab|all_urls/i.test(why) ? 'start with Alt+Shift+A instead of the button to include one; only the Claude API reads screenshots' : why,
+      error: /permission|activeTab|all_urls/i.test(why) ? 'start with Alt+Shift+A instead of the button to include one' : why,
     };
   }
   const bitmap = await createImageBitmap(await (await fetch(shot)).blob());
@@ -105,9 +105,9 @@ function keepAlive(): () => void {
 async function answer(q: AskQuestion): Promise<AskResponse> {
   const settings = await loadSettings();
   const provider = createProvider(settings);
-  const vision = settings.provider === 'anthropic' && (modelInfo(settings, settings.generatorModel)?.vision ?? false);
-  if (!vision && !q.text.trim()) {
-    return { ok: false, error: 'No text could be read from that selection, and the current AI model can only read text (Claude Code). Select an area with text, or switch to the Claude API in AI settings so it can read the screenshot.' };
+  const vision = modelInfo(settings, settings.generatorModel)?.vision ?? false;
+  if (!q.text.trim() && !(vision && (q.image || q.images.length))) {
+    return { ok: false, error: 'No text could be read from that selection and there is no screenshot. Start with Alt+Shift+A so a screenshot is included, or select an area with text.' };
   }
   const stop = keepAlive();
   try {

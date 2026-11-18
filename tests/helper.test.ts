@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module without types
-import { buildArgs, parseResult, runClaude } from '../helper/claude.mjs';
+import { buildArgs, parseResult, runClaude, streamInput, streamResult } from '../helper/claude.mjs';
 // @ts-expect-error plain JS module without types
-import { createHelper } from '../helper/server.mjs';
+import { createHelper, validContent } from '../helper/server.mjs';
 
 describe('buildArgs', () => {
   it('runs tool-less, structured, without session persistence', () => {
@@ -155,6 +155,56 @@ describe('helper concurrency', () => {
       expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
       expect(peak).toBe(2);
       expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ maxParallel: 2 });
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('images and PDFs', () => {
+  it('switches to stream-json input and output when content blocks are sent', () => {
+    const args: string[] = buildArgs({ model: 'claude-opus-5-5', system: 's', schema: {}, stream: true });
+    expect(args.slice(0, 6)).toEqual(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']);
+    expect(args).toContain('--tools');
+    expect(args[args.indexOf('--tools') + 1]).toBe('');
+  });
+
+  it('wraps content as one user message and finds the result line', () => {
+    const blocks = [{ type: 'text', text: 'hi' }];
+    expect(JSON.parse(streamInput(blocks))).toEqual({ type: 'user', message: { role: 'user', content: blocks } });
+    const out = ['{"type":"system"}', '{"type":"assistant"}', '{"type":"result","subtype":"success","structured_output":{"a":1}}', ''].join('\n');
+    expect(parseResult(streamResult(out)).data).toEqual({ a: 1 });
+  });
+
+  it('accepts only text and base64 images and PDFs', () => {
+    const img = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0K' }, extra: 1 };
+    const pdf = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' } };
+    expect(validContent([{ type: 'text', text: 'a' }, img, pdf])).toEqual([
+      { type: 'text', text: 'a' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0K' } },
+      pdf,
+    ]);
+    expect(validContent([{ type: 'image', source: { type: 'url', url: 'https://x' } }])).toBeNull();
+    expect(validContent([{ type: 'image', source: { type: 'base64', media_type: 'image/svg+xml', data: 'AA==' } }])).toBeNull();
+    expect(validContent([{ type: 'document', source: { type: 'base64', media_type: 'text/html', data: 'AA==' } }])).toBeNull();
+    expect(validContent([{ type: 'tool_result', content: 'x' }])).toBeNull();
+    expect(validContent('nope')).toBeNull();
+  });
+
+  it('passes validated content to the run', async () => {
+    const token = 'c'.repeat(32);
+    let got: unknown = null;
+    const server = createHelper({ token, run: async (job: { content?: unknown }) => ((got = job.content), { data: {}, model: 'm', usage: {} }) });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+      const job = { model: 'claude-opus-5-5', system: 's', schema: { type: 'object' }, prompt: 'p' };
+      const content = [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0K' } }];
+      expect((await fetch(`${base}/v1/json`, { method: 'POST', headers, body: JSON.stringify({ ...job, content }) })).status).toBe(200);
+      expect(got).toEqual(content);
+      expect((await fetch(`${base}/v1/json`, { method: 'POST', headers, body: JSON.stringify({ ...job, content: [{ type: 'image', source: { type: 'url', url: 'x' } }] }) })).status).toBe(400);
+      expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ images: true });
     } finally {
       server.close();
     }

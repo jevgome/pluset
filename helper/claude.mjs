@@ -10,10 +10,11 @@ export const ALLOWED_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', '
 export const ALLOWED_EFFORT = new Set(['low', 'medium', 'high']);
 
 /** Command-line arguments for a tool-less, settings-isolated, structured-output run. */
-export function buildArgs({ model, system, schema, effort }) {
+export function buildArgs({ model, system, schema, effort, stream = false }) {
   const args = [
     '-p',
-    '--output-format', 'json',
+    // With images or PDFs the prompt goes in as one stream-json message (API content blocks).
+    ...(stream ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json']),
     '--json-schema', JSON.stringify(schema),
     // No tools at all: it can only write text, never read files or run commands.
     '--tools', '',
@@ -33,7 +34,26 @@ export class ClaudeError extends Error {
   }
 }
 
-/** Interprets `claude -p --output-format json` output. */
+/** The final "result" message of `--output-format stream-json` output (one JSON object per line). */
+export function streamResult(stdout) {
+  const lines = stdout.split('\n').filter((l) => l.trim());
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const m = JSON.parse(lines[i]);
+      if (m?.type === 'result') return JSON.stringify(m);
+    } catch {
+      /* not JSON */
+    }
+  }
+  return stdout;
+}
+
+/** Content blocks (text, base64 images and PDFs, as in the Messages API) as one stream-json user message. */
+export function streamInput(content) {
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`;
+}
+
+/** Interprets `claude -p --output-format json` output (or a stream's result message). */
 export function parseResult(stdout) {
   let out;
   try {
@@ -68,13 +88,15 @@ export function parseResult(stdout) {
 }
 
 /**
- * Runs Claude Code with `prompt` on stdin. `signal` aborts (kills) the run.
+ * Runs Claude Code with `prompt` on stdin, or with `content` blocks (text, images, PDFs)
+ * as a stream-json message. `signal` aborts (kills) the run.
  * Runs in an empty temporary directory so no project files or instructions are picked up.
  */
-export function runClaude({ bin = 'claude', model, system, schema, effort, prompt, signal, timeoutMs = 10 * 60_000 }) {
+export function runClaude({ bin = 'claude', model, system, schema, effort, prompt, content, signal, timeoutMs = 10 * 60_000 }) {
   return new Promise((resolve, reject) => {
     const cwd = mkdtempSync(join(tmpdir(), 'pluset-'));
-    const child = spawn(bin, buildArgs({ model, system, schema, effort }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const stream = Array.isArray(content) && content.length > 0;
+    const child = spawn(bin, buildArgs({ model, system, schema, effort, stream }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -106,13 +128,13 @@ export function runClaude({ bin = 'claude', model, system, schema, effort, promp
     child.on('close', (code) =>
       finish(() => {
         try {
-          resolve(parseResult(stdout));
+          resolve(parseResult(stream ? streamResult(stdout) : stdout));
         } catch (e) {
           if (code !== 0 && !stdout.trim()) reject(new ClaudeError('other', `Claude Code exited with code ${code}: ${stderr.trim().slice(0, 400)}`));
           else reject(e);
         }
       }),
     );
-    child.stdin.end(prompt);
+    child.stdin.end(stream ? streamInput(content) : prompt);
   });
 }

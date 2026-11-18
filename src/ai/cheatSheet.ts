@@ -139,9 +139,9 @@ export interface CheatSheetResult {
   cost: number | null;
 }
 
-/** Can the configured model read PDFs and images directly? */
+/** Will the configured model read PDFs and images directly (it can, and sending them is on)? */
 export function readsFiles(settings: AiSettings): boolean {
-  return settings.provider === 'anthropic' && (modelInfo(settings, settings.generatorModel)?.vision ?? false);
+  return settings.sendImages && (modelInfo(settings, settings.generatorModel)?.vision ?? false);
 }
 
 /** The study guide as request content: the PDF/image itself when the model can read it, otherwise its text. */
@@ -153,8 +153,8 @@ export function guideContent(guide: StudyGuide, settings: AiSettings): ContentPa
   }
   if (direct && guide.image) return [{ type: 'text', text: label }, { type: 'image', ...guide.image }];
   if (guide.text.trim()) return [{ type: 'text', text: `${label}\n<study_guide>\n${guide.text}\n</study_guide>` }];
-  if (guide.image) throw new AiError('other', 'This AI model can only read text, and the study guide is an image. Use a PDF or Word file with text, or switch to the Claude API in AI settings.');
-  throw new AiError('other', 'No text could be read from the study guide (it may be a scanned PDF). Use a file with selectable text, or switch to the Claude API in AI settings, which can read scanned pages.');
+  if (guide.image) throw new AiError('other', 'This AI model can only read text, and the study guide is an image. Use a PDF or Word file with text.');
+  throw new AiError('other', 'No text could be read from the study guide (it may be a scanned PDF), and this AI model can only read text. Use a file with selectable text.');
 }
 
 export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatSheetResult> {

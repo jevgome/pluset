@@ -13,10 +13,10 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
 
-const VERSION = 2;
+const VERSION = 3;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
-const MAX_BODY = 8 * 1024 * 1024;
+const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
 
 export function loadOrCreateToken(file) {
   try {
@@ -53,6 +53,28 @@ async function readJson(req) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * Content blocks the extension may send: text, and base64 images and PDFs. Anything
+ * else (URLs, tool blocks, extra fields) is refused, so only data reaches Claude Code.
+ * Returns the cleaned blocks, or null if invalid.
+ */
+export function validContent(content) {
+  if (!Array.isArray(content) || content.length > 200) return null;
+  const out = [];
+  for (const b of content) {
+    if (b?.type === 'text' && typeof b.text === 'string') out.push({ type: 'text', text: b.text });
+    else if ((b?.type === 'image' || b?.type === 'document') && b.source?.type === 'base64' && typeof b.source.data === 'string' && BASE64.test(b.source.data)) {
+      const mediaType = b.source.media_type;
+      if (b.type === 'image' ? !IMAGE_TYPES.has(mediaType) : mediaType !== 'application/pdf') return null;
+      out.push({ type: b.type, source: { type: 'base64', media_type: mediaType, data: b.source.data } });
+    } else return null;
+  }
+  return out;
+}
+
 /** Creates the HTTP server. `run` is injectable for tests. */
 export function createHelper({ token, run = runClaude, log = () => {}, maxParallel = MAX_PARALLEL }) {
   // Up to `maxParallel` Claude Code runs at a time; the rest wait their turn.
@@ -73,7 +95,7 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
     if (!tokenMatches(req.headers.authorization, token)) return send(res, 401, { error: 'Missing or wrong helper token.' });
 
     const url = new URL(req.url ?? '/', 'http://localhost');
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION, maxParallel });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true });
     if (req.method !== 'POST' || url.pathname !== '/v1/json') return send(res, 404, { error: 'Not found.' });
 
     let body;
@@ -83,6 +105,8 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
       return send(res, 400, { error: e instanceof ClaudeError ? e.message : 'Invalid JSON body.' });
     }
     const { model, system, schema, effort, prompt } = body ?? {};
+    const content = body?.content === undefined ? undefined : validContent(body.content);
+    if (content === null) return send(res, 400, { error: 'Invalid content blocks.' });
     if (!ALLOWED_MODELS.has(model)) return send(res, 400, { error: `Unsupported model "${model}".` });
     if (effort !== undefined && !ALLOWED_EFFORT.has(effort)) return send(res, 400, { error: `Unsupported effort "${effort}".` });
     if (typeof system !== 'string' || typeof prompt !== 'string' || !schema || typeof schema !== 'object') {
@@ -99,9 +123,10 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
       await acquire();
       try {
         if (controller.signal.aborted) throw new ClaudeError('cancelled', 'Cancelled.');
-        log(`→ ${model}${effort ? ` (${effort})` : ''}, ${Math.round(prompt.length / 1000)}k chars`);
+        const media = content ? content.filter((b) => b.type !== 'text').length : 0;
+        log(`→ ${model}${effort ? ` (${effort})` : ''}, ${Math.round(prompt.length / 1000)}k chars${media ? `, ${media} image${media === 1 ? '' : 's'}/PDF${media === 1 ? '' : 's'}` : ''}`);
         const started = Date.now();
-        const result = await run({ model, system, schema, effort, prompt, signal: controller.signal });
+        const result = await run({ model, system, schema, effort, prompt, content, signal: controller.signal });
         log(`✓ done in ${Math.round((Date.now() - started) / 1000)} s`);
         return result;
       } finally {

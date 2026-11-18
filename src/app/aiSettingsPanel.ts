@@ -82,10 +82,14 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
           setStatus(e instanceof Error ? e.message : String(e), 'error');
         }
       });
-      providerFields.push(h('label', { class: 'field' }, h('span', {}, 'Helper address'), urlInput), test);
+      providerFields.push(
+        h('label', { class: 'field' }, h('span', {}, 'Helper address'), urlInput),
+        test,
+        checkbox('Send figure images and PDFs (better results, uses more of your limits)', s.sendImages, (v) => void update({ sendImages: v })),
+      );
     } else {
       providerFields.push(
-        checkbox('Send figure images (better problems, costs more)', s.sendImages, (v) => void update({ sendImages: v })),
+        checkbox('Send figure images and PDFs (better results, costs more)', s.sendImages, (v) => void update({ sendImages: v })),
         checkbox('If Claude declines a request, retry on a fallback model', s.fallbacks, (v) => void update({ fallbacks: v })),
       );
     }

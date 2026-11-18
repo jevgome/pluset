@@ -63,7 +63,8 @@ Open **AI settings** at the bottom of the sidebar and choose a provider:
 
   The helper listens only on this computer, accepts only requests with the token, refuses
   requests from web pages, and runs Claude Code with no tools (it can only return text).
-  Usage counts toward your plan's limits. Figures are described in text, not sent as images.
+  Usage counts toward your plan's limits. Figure images, PDFs and screenshots are passed to Claude
+  Code too (helper version 3 or later; restart `npm run helper` after updating).
 - **Claude API (API key)** — pay-as-you-go API access, billed separately from subscriptions.
   The key is stored only in this browser and sent only to Anthropic.
 
@@ -111,8 +112,8 @@ saved separately, so switching back to one you already made is instant; moving t
 starts generating by itself, it offers a **Summarize N sections** button for the ones not made
 yet. Each section shows its estimated reading time.
 
-With the Claude API (and "Send figure images" on in AI settings) the model sees the figure images
-when choosing and explaining them; Claude Code picks them from the book's captions and descriptions.
+With "Send figure images and PDFs" on in AI settings, the model sees the figure images when
+choosing and explaining them (with either provider).
 Downloads embed the images, so the files work offline. Summaries made before figures were added
 show figures as text only until you regenerate them.
 
@@ -133,8 +134,8 @@ it, and the rest re-flows. **Download PDF** opens the print dialog (choose "Save
 **Download HTML** saves a self-contained file that works offline. Sheets are saved locally and
 can be reopened from **Saved cheat sheets**.
 
-With the Claude API the model reads PDF and image study guides directly. Claude Code gets the
-file's text, so scanned PDFs and images need the Claude API.
+The model reads PDF and image study guides directly (with either provider), so scanned pages work
+too. Turn off "Send figure images and PDFs" in AI settings to send only the file's text.
 
 ## Ask about a selection
 
@@ -148,8 +149,8 @@ starts a new selection.
 What the AI gets: the text and formulas inside your box (read from the page, so formulas arrive as
 their LaTeX), the text around it for context, and, when you start with **Alt+Shift+A**, a screenshot
 of the box. Chrome only lets extensions screenshot a tab after their own shortcut or toolbar
-action, so the on-page button sends text only. Only the Claude API can read screenshots and images;
-Claude Code answers from the text. To change the shortcut, go to `chrome://extensions/shortcuts`.
+action, so the on-page button sends text only. To change the shortcut, go to
+`chrome://extensions/shortcuts`.
 
 ## Show answer buttons on zyBooks pages
 
