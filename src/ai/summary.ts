@@ -43,7 +43,8 @@ export interface SectionSummary {
 }
 
 export interface StoredSummary {
-  book: string;
+  /** The class (space) it belongs to. */
+  space: string;
   summary: SectionSummary;
   createdAt: string;
   model: string;
@@ -63,7 +64,7 @@ export const DETAIL_LEVELS: DetailLevel[] = [
   { level: 2, name: 'Brief', hint: 'Main concepts, equations with their key assumptions, and the most important notes.' },
   { level: 3, name: 'Standard', hint: 'All equations with their assumptions, the important notes and details, and the figures that matter.' },
   { level: 4, name: 'Detailed', hint: 'Nearly everything, worded more tightly than Complete.' },
-  { level: 5, name: 'Complete', hint: 'Every definition, equation, assumption, note and detail, with the book’s figures shown and explained.' },
+  { level: 5, name: 'Complete', hint: 'Every definition, equation, assumption, note and detail, with the figures shown and explained.' },
 ];
 export const MAX_DETAIL = 5;
 export const detailLevel = (n: number) => DETAIL_LEVELS[Math.min(MAX_DETAIL, Math.max(1, Math.round(n))) - 1]!;
@@ -96,7 +97,7 @@ export const SUMMARY_SCHEMA = {
   },
 };
 
-export const SUMMARY_SYSTEM = `You turn a section of a student's zyBooks textbook into easy-to-study notes. You will receive the section's reading, figures (as images and/or descriptions), tables, notes, worked examples, animations' step-by-step descriptions, and the book's activities with their answers and explanations.
+export const SUMMARY_SYSTEM = `You turn one part of a student's course material (a textbook section such as a zyBooks section, a slide deck, or a page of notes) into easy-to-study notes. You will receive its content, called the book material below: the reading, slide or note text, figures and slide images (as images and/or descriptions), tables, notes, worked examples, and for zyBooks sections the animations' step-by-step descriptions and the book's activities with their answers and explanations.
 
 The book material is the only source you may use. Every concept, equation, definition, assumption, value and method you write must come from it, in the book's own notation and terminology. Don't add anything the book doesn't say, even if you know it to be true.`;
 
@@ -151,7 +152,7 @@ export function summaryInstructions(label: string, title: string, detail = MAX_D
 
 ${scopeFor(level)}${level >= 4 ? FIGURES_FULL : FIGURES_SHORT}
 
-Make it digestible: follow the book's order, break it into short headed parts, use short paragraphs and lists, and bold the key terms with <b>…</b>. Don't repeat the same fact in several places. Leave out zyBooks navigation, activity questions themselves, and videos.
+Make it digestible: follow the book's order, break it into short headed parts, use short paragraphs and lists, and bold the key terms with <b>…</b>. Don't repeat the same fact in several places. Leave out navigation, slide and page numbers, activity questions themselves, and videos. For slides, merge the slides into a connected explanation instead of going slide by slide.
 
 Blocks (fields that don't apply are "" or []; figure_id is "" except in figure blocks):
 - heading: title = a subsection heading.
@@ -205,7 +206,7 @@ export async function summarizeSection(req: SummaryRequest): Promise<SummaryResu
   for (const b of summary.blocks) if (b.figure_id && !findImage(b.figure_id, [section])?.url) b.figure_id = '';
   if (!summary.blocks.length) throw new AiError('bad_output', `The AI returned an empty summary for ${label}. Try again.`);
   return {
-    stored: { book: section.book, summary, createdAt: new Date().toISOString(), model: res.model, detail },
+    stored: { space: section.space, summary, createdAt: new Date().toISOString(), model: res.model, detail },
     usage: res.usage,
     cost: costOf(res.usage, modelInfo(settings, settings.generatorModel)),
   };
@@ -238,19 +239,19 @@ export function cleanSummary(data: unknown, section: string, fallbackTitle: stri
 
 /* ---------- Storage (per book, keyed by section label) ---------- */
 
-const key = (book: string) => `ai:summaries:${book}`;
+const key = (space: string) => `ai:summaries:${space}`;
 
-export async function loadSummaries(book: string): Promise<Record<string, StoredSummary>> {
-  const got = await chrome.storage.local.get(key(book));
-  return (got[key(book)] as Record<string, StoredSummary> | undefined) ?? {};
+export async function loadSummaries(space: string): Promise<Record<string, StoredSummary>> {
+  const got = await chrome.storage.local.get(key(space));
+  return (got[key(space)] as Record<string, StoredSummary> | undefined) ?? {};
 }
 
 let chain: Promise<unknown> = Promise.resolve();
-function update(book: string, fn: (all: Record<string, StoredSummary>) => void): Promise<void> {
+function update(space: string, fn: (all: Record<string, StoredSummary>) => void): Promise<void> {
   const next = chain.then(async () => {
-    const all = await loadSummaries(book);
+    const all = await loadSummaries(space);
     fn(all);
-    await chrome.storage.local.set({ [key(book)]: all });
+    await chrome.storage.local.set({ [key(space)]: all });
   });
   chain = next.catch(() => {});
   return next;
@@ -260,7 +261,7 @@ function update(book: string, fn: (all: Record<string, StoredSummary>) => void):
 export const summaryKey = (section: string, detail: number) => (detail >= MAX_DETAIL ? section : `${section}@${detail}`);
 
 export const saveSummary = (s: StoredSummary) =>
-  update(s.book, (all) => {
+  update(s.space, (all) => {
     all[summaryKey(s.summary.section, s.detail ?? MAX_DETAIL)] = s;
   });
 
@@ -272,3 +273,6 @@ export async function loadDetailPreference(): Promise<number> {
 }
 
 export const saveDetailPreference = (detail: number) => chrome.storage.local.set({ [DETAIL_KEY]: detail });
+
+/** Removes every summary of a class. */
+export const deleteSpaceSummaries = (space: string) => chrome.storage.local.remove(key(space));

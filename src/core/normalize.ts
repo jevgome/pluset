@@ -285,8 +285,15 @@ function findSubject(resources: Raw[]): string | null {
   return null;
 }
 
+/** Where a zyBooks unit lives: its class, source and label (defaults: class = book, label "8.5"). */
+export interface UnitPlace {
+  space: string;
+  source: string;
+  unit?: string;
+}
+
 /** Normalizes a response from GET /v1/zybook/{book}/chapter/{ch}/section/{sec}. */
-export function normalizeSectionResponse(raw: Raw, book: string): Section {
+export function normalizeSectionResponse(raw: Raw, book: string, place?: UnitPlace): Section {
   const s = raw?.section;
   if (!raw || raw.success !== true || !s || !Array.isArray(s.content_resources)) {
     throw new Error('This is not a zyBooks section response.');
@@ -301,7 +308,10 @@ export function normalizeSectionResponse(raw: Raw, book: string): Section {
   };
   collectReferenceTargets(resources, chapter, section, ctx);
   return {
-    book,
+    space: place?.space ?? book,
+    source: place?.source ?? 'zybooks',
+    unit: place?.unit ?? `${chapter}.${section}`,
+    zyBook: book,
     chapter,
     section,
     title: str(s.custom_title) || str(s.title),

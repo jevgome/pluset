@@ -1,13 +1,12 @@
 // Service-worker side of the on-page "Show answer" buttons: loads the section the
-// student has open (from the library, or captures it from zyBooks if it isn't there
-// yet) and lists the book's answers to its questions. Challenge activities are solved
+// student has open (from whichever class has it, or captures it from zyBooks into the
+// class that uses this book if it isn't there yet) and lists the book's answers to its questions. Challenge activities are solved
 // on request by recreating the student's randomized version from the page's text
 // (the Python search runs in an offscreen document, since service workers can't host it).
 
-import { normalizeSectionResponse } from '../core/normalize';
+import { ensureMigrated } from '../core/migrate';
 import type { Section } from '../core/model';
-import { listSections, loadSectionRaw, saveSection } from '../core/storage';
-import { fetchSectionRaw } from '../zybooks/api';
+import { captureZySection, findZyUnit, spaceForBook } from '../sources/zybooksCapture';
 import { scanLocalStorageForTokens } from '../zybooks/session';
 import { matchInput } from '../engine/match';
 import type { MatchResult } from '../engine/runtime';
@@ -27,22 +26,18 @@ async function tokensFromTab(tabId: number | undefined): Promise<string[]> {
 }
 
 async function loadSection(ref: SectionRef, tabId: number | undefined, refresh: boolean): Promise<{ section: Section; fetchedAt: string | null }> {
+  await ensureMigrated();
   if (!refresh) {
-    const raw = await loadSectionRaw(ref);
-    if (raw) {
-      const meta = (await listSections()).find((m) => m.book === ref.book && m.chapter === ref.chapter && m.section === ref.section);
-      return { section: normalizeSectionResponse(raw, ref.book), fetchedAt: meta?.fetchedAt ?? null };
-    }
+    const found = await findZyUnit(ref.book, ref.chapter, ref.section);
+    if (found) return { section: found.section, fetchedAt: found.meta.fetchedAt };
   }
-  // Not captured yet: capture it now with the student's zyBooks login, and keep it in the library.
-  const raw = await fetchSectionRaw(ref.book, ref.chapter, ref.section, await tokensFromTab(tabId));
-  const section = normalizeSectionResponse(raw, ref.book);
-  const fetchedAt = new Date().toISOString();
-  await saveSection(
-    { book: ref.book, chapter: section.chapter || ref.chapter, section: section.section || ref.section, title: section.title, fetchedAt },
-    raw,
-  );
-  return { section, fetchedAt };
+  // Not captured yet (or a refresh): capture it now with the student's zyBooks login, into the
+  // class that has this book as a source (a new class named after the book if none does).
+  const tokens = await tokensFromTab(tabId);
+  const found = refresh ? await findZyUnit(ref.book, ref.chapter, ref.section) : null;
+  const target = found ? { space: { id: found.meta.space }, sourceId: found.meta.source } : await spaceForBook(ref.book);
+  const { meta, section } = await captureZySection(target.space.id, target.sourceId, ref.book, ref.chapter, ref.section, tokens);
+  return { section, fetchedAt: meta.fetchedAt };
 }
 
 async function items(req: Extract<ExplainRequest, { type: 'pluset:explain:items' }>, tabId: number | undefined): Promise<ItemsResponse> {

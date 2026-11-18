@@ -1,0 +1,22 @@
+// The registry of source kinds. A new kind of content storage = one adapter here.
+
+import { customAdapter, filesAdapter, huskyctAdapter, markdownAdapter, onenoteAdapter } from './simple';
+import type { SourceAdapter } from './types';
+import { zybooksAdapter } from './zybooks';
+
+export const ADAPTERS: SourceAdapter<never>[] = [
+  zybooksAdapter,
+  onenoteAdapter,
+  markdownAdapter,
+  huskyctAdapter,
+  customAdapter, // always offered, for anything not built yet
+  filesAdapter,
+] as SourceAdapter<never>[];
+
+const UNKNOWN: SourceAdapter = { ...customAdapter, kind: 'unknown', label: 'Unknown source', choosable: false } as SourceAdapter;
+
+export function adapterFor(kind: string): SourceAdapter {
+  return (ADAPTERS.find((a) => a.kind === kind) as SourceAdapter | undefined) ?? { ...UNKNOWN, kind };
+}
+
+export const choosableAdapters = () => ADAPTERS.filter((a) => a.choosable) as SourceAdapter[];

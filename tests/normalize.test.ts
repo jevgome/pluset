@@ -100,7 +100,7 @@ describe('normalizeSectionResponse (fixture)', () => {
   const s = normalizeSectionResponse(fixture, 'BOOK');
 
   it('reads section metadata', () => {
-    expect(s).toMatchObject({ book: 'BOOK', chapter: 8, section: 5, title: 'Minor losses', subject: 'Some_Subject' });
+    expect(s).toMatchObject({ zyBook: 'BOOK', space: 'BOOK', unit: '8.5', chapter: 8, section: 5, title: 'Minor losses', subject: 'Some_Subject' });
     expect(s.blocks.map((b) => b.kind)).toEqual(['text', 'container', 'multipleChoice', 'challenge', 'unknown']);
   });
 

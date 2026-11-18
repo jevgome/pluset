@@ -31,6 +31,8 @@ const HTML_ATTRS = new Set([
 const isSafeUrl = (v: string, forSrc: boolean) => {
   const t = v.trim();
   if (!forSrc && t.startsWith('#')) return true;
+  // "asset:" = an image stored with the unit (src/core/assets.ts), shown via an object URL.
+  if (forSrc && /^asset:[\w./-]+$/.test(t)) return true;
   return /^https:\/\//i.test(t);
 };
 

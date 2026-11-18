@@ -11,7 +11,7 @@ import { aiSource } from './aiSource';
 import { h, typeset } from './dom';
 import { challengeSource, createProblemView, type Outcome, type ProblemView } from './problemView';
 
-export type SessionItem = { key: string; book: string; section: Section } & (
+export type SessionItem = { key: string; space: string; section: Section } & (
   | { kind: 'challenge'; block: ChallengeBlock; level: number }
   | { kind: 'ai'; problem: StoredAiProblem }
 );
@@ -27,8 +27,8 @@ export function sessionItems(sections: Section[], aiProblems: StoredAiProblem[] 
       block.kind === 'challenge'
         ? block.levels.map((_, level) => ({
             kind: 'challenge',
-            key: itemKey(section.chapter, section.section, block.id, level),
-            book: section.book,
+            key: itemKey(section.unit, block.id, level),
+            space: section.space,
             section,
             block,
             level,
@@ -36,8 +36,8 @@ export function sessionItems(sections: Section[], aiProblems: StoredAiProblem[] 
         : [],
     );
     const ai = aiProblems
-      .filter((p) => p.book === section.book && p.section === label)
-      .map((problem): SessionItem => ({ kind: 'ai', key: aiItemKey(problem), book: section.book, section, problem }));
+      .filter((p) => p.space === section.space && p.section === label)
+      .map((problem): SessionItem => ({ kind: 'ai', key: aiItemKey(problem), space: section.space, section, problem }));
     // Book order: AI problems after the section's challenge activities.
     return [...challenges, ...ai];
   });
@@ -56,8 +56,8 @@ export async function runSession(
   aiProblems: StoredAiProblem[] = [],
 ): Promise<void> {
   const all = sessionItems(sections, aiProblems);
-  const books = [...new Set(all.map((i) => i.book))];
-  const progress = Object.assign({}, ...(await Promise.all(books.map(loadProgress))));
+  const spaces = [...new Set(all.map((i) => i.space))];
+  const progress = Object.assign({}, ...(await Promise.all(spaces.map(loadProgress))));
   const queue = orderItems(all, progress, order);
   const labels = sections.map(sectionLabel).join(', ');
 
@@ -114,7 +114,7 @@ export async function runSession(
     if (!view || !item) return;
     const outcome = view.outcome();
     done.push({ item, outcome });
-    void recordOutcome(item.book, item.key, outcome);
+    void recordOutcome(item.space, item.key, outcome);
     view = null;
   }
 

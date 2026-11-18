@@ -7,7 +7,7 @@ import { h } from './dom';
 import { challengeSource, createProblemView, type ProblemView } from './problemView';
 
 export interface PracticeContext {
-  book: string;
+  space: string;
   /** Progress key prefix for this block, e.g. "8.5:130936836". */
   itemPrefix: string;
 }
@@ -38,7 +38,7 @@ export function practicePanel(block: ChallengeBlock, ctx: PracticeContext): HTML
   }
 
   function saveCurrent() {
-    if (view) void recordOutcome(ctx.book, `${ctx.itemPrefix}:${levelIndex}`, view.outcome());
+    if (view) void recordOutcome(ctx.space, `${ctx.itemPrefix}:${levelIndex}`, view.outcome());
   }
 
   function show(index: number) {

@@ -18,7 +18,7 @@ const fmtTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : Stri
  * Renders into `panel`; resolves with the problems that were kept.
  */
 export async function runGeneration(panel: HTMLElement, sections: Section[], count: number): Promise<StoredAiProblem[]> {
-  const book = sections[0]?.book ?? '';
+  const space = sections[0]?.space ?? '';
   const labels = sections.map(sectionLabel);
   const steps = h('ol', { class: 'zy-gen__steps' });
   const cancel = h('button', { type: 'button', class: 'secondary' }, 'Cancel') as HTMLButtonElement;
@@ -55,10 +55,10 @@ export async function runGeneration(panel: HTMLElement, sections: Section[], cou
   let res: GenerateResult;
   try {
     res = await generateProblems({
-      book,
+      space,
       sections,
       count,
-      existing: await listAiProblems(book, labels),
+      existing: await listAiProblems(space, labels),
       settings,
       provider,
       runCode: runAiCode,
@@ -71,7 +71,7 @@ export async function runGeneration(panel: HTMLElement, sections: Section[], cou
     return fail(`Generation failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  await addAiProblems(book, res.kept);
+  await addAiProblems(space, res.kept);
   for (const li of steps.querySelectorAll('li[data-active]')) li.removeAttribute('data-active');
   cancel.remove();
 

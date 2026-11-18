@@ -23,7 +23,7 @@ function problemCard(p: StoredAiProblem, section: Section, onDelete: () => void)
   let view: ProblemView | null = null;
 
   const save = () => {
-    if (view) void recordOutcome(p.book, aiItemKey(p), view.outcome());
+    if (view) void recordOutcome(p.space, aiItemKey(p), view.outcome());
   };
   practice.addEventListener('click', () => {
     save();
@@ -32,7 +32,7 @@ function problemCard(p: StoredAiProblem, section: Section, onDelete: () => void)
     practice.textContent = p.problem.kind === 'numeric' ? 'New version' : 'Restart';
   });
   del.addEventListener('click', async () => {
-    await deleteAiProblem(p.book, p.section, p.id);
+    await deleteAiProblem(p.space, p.section, p.id);
     onDelete();
   });
 
@@ -65,7 +65,7 @@ export function aiSectionPanel(section: Section): HTMLElement {
   const summary = h('p', { class: 'zy-muted' });
 
   async function refresh() {
-    const problems = await listAiProblems(section.book, [label]);
+    const problems = await listAiProblems(section.space, [label]);
     summary.textContent = problems.length
       ? `${problems.length} saved AI problem${problems.length === 1 ? '' : 's'} for ${label}. They're also included in practice sessions.`
       : `No AI problems for ${label} yet. Generated problems are checked against the book before they're saved.`;

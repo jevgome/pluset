@@ -8,7 +8,10 @@ import { explainItems } from '../src/explain/items';
 const rich = (html: string) => ({ html, images: [] });
 
 const section: Section = {
-  book: 'BOOK',
+  space: 'BOOK',
+  source: 'zybooks',
+  unit: '3.2',
+  zyBook: 'BOOK',
   chapter: 3,
   section: 2,
   title: 'Made-up section',

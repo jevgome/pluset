@@ -1,10 +1,11 @@
 # Pluset
 
-A browser extension that captures your zyBooks sections and (soon) generates extra
-practice problems from them, using only the book's content.
+A browser extension that collects each class's material (zyBooks sections, slides, notes)
+and turns it into practice problems, study notes, cheat sheets and answers to your questions,
+using only that material.
 
-Captured content stays on your computer (extension storage). Nothing is sent anywhere
-except to zyBooks itself, and later to the AI provider you choose.
+Collected content stays on your computer (extension storage). Nothing is sent anywhere
+except to the sites it collects from and to the AI provider you choose.
 
 ## Status
 
@@ -12,7 +13,8 @@ except to zyBooks itself, and later to the AI provider you choose.
 - [x] Milestone 2: new versions of challenge activities from the book's generator code
 - [x] Milestone 3: practice sessions across sections, with progress tracking
 - [x] Milestone 4: AI-generated problems (Claude), with a book-only grounding check
-- [ ] Milestone 5: more AI providers, generated diagrams
+- [x] Milestone 5: classes with pluggable sources (zyBooks, file upload, custom)
+- [ ] Next: automatic sync for a markdown folder, HuskyCT slides and OneNote
 
 ## Build
 
@@ -34,10 +36,26 @@ After rebuilding, click the reload icon on the extension card.
 
 ## Use
 
-1. Log into zyBooks in another tab and open your book.
-2. In Pluset, click **Connect to zyBooks**. It fills in the book code from your tab.
-3. Enter sections (`8.5`, `8.1-8.4`, or `8` for a whole chapter) and click **Capture**.
-4. Pick a section in the library to check what was captured.
+Everything is organized by **class**. Each class has its own sources, library, generated
+problems, summaries, cheat sheets and practice history.
+
+1. Click **New class**, name it, and choose **how its notes are stored**. Pick every place it
+   uses:
+   - **zyBooks**: enter the book code (or fill it in from your open zyBooks tab) and the
+     sections to capture (`8.5`, `8.1-8.4`, or `8` for a whole chapter). **Sync** captures them
+     with your zyBooks login.
+   - **OneNote**, **Folder of markdown files**, **HuskyCT slides**: automatic sync is coming in
+     the next updates. Save where the notes are now, and add them with **Add files** meanwhile.
+   - **Something else**: describe where the notes live (saved with the class, so automatic
+     collection can be added for it later) and add them with **Add files**.
+2. **Add files** takes PDF, PowerPoint (.pptx), Word (.docx), markdown, text and image files,
+   or pasted notes. Each file becomes one item: PDFs keep each page's text plus an image of the
+   page, and PowerPoints keep each slide's text, pictures and speaker notes. Adding a file with
+   the same name again replaces it.
+3. Pick an item in the library to view it. Switch classes with the selector at the top; the
+   **Sources** panel syncs, edits or removes a class's sources.
+
+Data saved before classes existed is moved into one class per zyBooks book automatically.
 
 The library viewer doesn't show answers to the book's own activities; for those, use
 the Show answer buttons on the zyBooks page (below) when you want them.
@@ -47,7 +65,7 @@ generator code (in Python, inside the browser via Pyodide) with fresh random val
 your answers using the book's tolerances, and shows the worked solution once you've tried.
 The first problem takes a few seconds while Python loads.
 
-To practice several sections at once, tick them in the library, choose an order
+To practice several items at once, tick them in the library, choose an order
 (weakest first, shuffled, or book order) and click **Practice**. A session deals one new
 version of every challenge level in those sections and ends with a summary. Results are
 saved locally per book, and "weakest first" uses them to bring back what you missed.
@@ -95,7 +113,7 @@ what was rejected and why, plus token usage and an estimated cost.
 
 ## Section summaries
 
-Tick sections in the library and click **Summarize N sections**. The model chosen in AI settings
+Tick items in the library and click **Summarize N items**. The model chosen in AI settings
 rewrites each section as study notes: shorter and easier to read, but complete. Every definition,
 every equation with its symbols, units, assumptions, conditions and special cases, every Note box,
 and the details that sharpen a concept (exceptions, common mistakes, insights from the activities'

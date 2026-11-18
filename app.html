@@ -8,32 +8,33 @@
   <body>
     <div class="layout">
       <aside class="sidebar">
-        <h1 class="brand">Pluset <span class="brand__sub">zyBooks practice</span></h1>
+        <h1 class="brand">Pluset <span class="brand__sub">study tools</span></h1>
 
         <section class="panel">
-          <h2>1. Connect</h2>
-          <p class="hint">Log into zyBooks in another tab and open your book.</p>
-          <button id="connect" type="button">Connect to zyBooks</button>
-          <p id="connect-status" class="status" role="status"></p>
-          <label class="field">
-            <span>Book code</span>
-            <input id="book" type="text" placeholder="e.g. UCONNME2250VivonaFall2026" spellcheck="false" autocomplete="off" />
-          </label>
+          <h2>Class</h2>
+          <div class="class-row">
+            <select id="class-select" aria-label="Class"></select>
+            <button id="class-new" type="button" class="secondary">New class</button>
+          </div>
+          <div class="class-actions" id="class-actions">
+            <button id="class-rename" type="button" class="link-button">Rename</button>
+            <button id="class-delete" type="button" class="link-button link-button--danger">Delete class</button>
+          </div>
         </section>
 
-        <section class="panel">
-          <h2>2. Capture sections</h2>
-          <label class="field">
-            <span>Sections</span>
-            <input id="spec" type="text" placeholder="8.5, 8.1-8.4, or 8 for a whole chapter" spellcheck="false" autocomplete="off" />
-          </label>
-          <button id="fetch" type="button">Capture</button>
-          <ol id="fetch-log" class="log" aria-live="polite"></ol>
+        <section class="panel" id="sources-panel">
+          <h2>Sources</h2>
+          <ul id="sources" class="sources"></ul>
+          <div class="class-row">
+            <button id="add-source" type="button" class="secondary">Add source</button>
+            <button id="add-files" type="button" class="secondary">Add files</button>
+          </div>
+          <ol id="sync-log" class="log" aria-live="polite"></ol>
         </section>
 
-        <section class="panel panel--grow">
-          <h2>3. Library &amp; practice</h2>
-          <p class="hint">Tick sections to practice, or click one to view it.</p>
+        <section class="panel panel--grow" id="library-panel">
+          <h2>Library &amp; practice</h2>
+          <p class="hint">Tick items to practice or study, or click one to view it.</p>
           <div id="library" class="library"></div>
           <div class="practice-start">
             <label class="field">
@@ -41,7 +42,7 @@
               <select id="order">
                 <option value="weakest">Weakest first</option>
                 <option value="shuffle">Shuffled</option>
-                <option value="book">Book order</option>
+                <option value="book">In order</option>
               </select>
             </label>
             <label class="check"><input id="include-ai" type="checkbox" checked /><span>Include AI-generated problems</span></label>
@@ -57,10 +58,6 @@
             <button id="summarize" type="button" class="secondary" disabled>Summarize selected</button>
             <button id="cheat-sheet" type="button" class="secondary">Make a cheat sheet</button>
           </div>
-          <label class="import">
-            <input id="import" type="file" accept=".json,application/json" multiple hidden />
-            <span class="link-button">Import a saved section response (.json)</span>
-          </label>
         </section>
 
         <details class="panel">
@@ -72,7 +69,7 @@
       <main id="viewer" class="viewer">
         <div class="empty">
           <h2>Nothing open yet</h2>
-          <p>Capture some sections, then pick one from the library to check what was captured.</p>
+          <p>Loading…</p>
         </div>
       </main>
     </div>

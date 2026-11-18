@@ -139,14 +139,34 @@ export type Block =
   | ChallengeBlock
   | UnknownBlock;
 
+/**
+ * One unit of a class's content: a zyBooks section, a slide deck, a notes page, an
+ * uploaded file... Every source produces these, so the viewer, practice and AI
+ * features work the same whatever the source.
+ */
 export interface Section {
-  book: string;
+  /** The class (space) the unit belongs to. */
+  space: string;
+  /** ID of the source within the class that produced it. */
+  source: string;
+  /**
+   * Short label, unique within the class: its storage key, and how it is shown to the
+   * student and named to the AI (e.g. "8.5", "Lecture 3").
+   */
+  unit: string;
+  title: string;
+  /** zyBooks book code, for zyBooks units (null otherwise). */
+  zyBook: string | null;
+  /** zyBooks chapter and section numbers (0 for other sources). */
   chapter: number;
   section: number;
-  title: string;
   /** zyBooks content subject, e.g. "Gerhart_FundamentalsOfFluidMechanics". */
   subject: string | null;
   blocks: Block[];
 }
 
-export const sectionLabel = (s: { chapter: number; section: number }) => `${s.chapter}.${s.section}`;
+/** How a unit is labeled (and keyed) within its class. */
+export const sectionLabel = (s: { unit: string }) => s.unit;
+
+/** The label a zyBooks section gets by default ("8.5"). */
+export const zyLabel = (chapter: number, section: number) => `${chapter}.${section}`;

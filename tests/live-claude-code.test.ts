@@ -27,7 +27,7 @@ describe.skipIf(!process.env.PLUSET_LIVE || !samplePath || !existsSync(tokenFile
     const provider = claudeCodeProvider({ url: DEFAULT_HELPER_URL, token: readFileSync(tokenFile, 'utf8').trim() });
 
     const res = await generateProblems({
-      book: 'BOOK',
+      space: 'BOOK',
       sections: [section],
       count: Number(process.env.PLUSET_LIVE_COUNT ?? 3),
       existing: [],

@@ -40,6 +40,8 @@ export type Paper = 'letter' | 'a4';
 
 export interface StoredCheatSheet {
   id: string;
+  /** The class (space) it belongs to. */
+  space: string;
   createdAt: string;
   model: string;
   guideName: string | null;
@@ -83,7 +85,7 @@ export const CHEAT_SHEET_SCHEMA = {
   },
 };
 
-export const CHEAT_SHEET_SYSTEM = `You make exam cheat sheets for a student from their own course materials: a study guide from their course and/or sections of their zyBooks textbook (the reading, worked examples, and the book's activities with answers).
+export const CHEAT_SHEET_SYSTEM = `You make exam cheat sheets for a student from their own course materials: a study guide from their course and/or their course material (textbook sections such as zyBooks, with the book's activities and answers; lecture slides; notes).
 
 These materials are the only source you may use. Every equation, definition, concept, assumption, condition and special case you write must come from them, in the book's own notation and terminology. If something isn't in the materials, leave it out, even if you know it to be true.`;
 
@@ -160,7 +162,7 @@ export function guideContent(guide: StudyGuide, settings: AiSettings): ContentPa
 export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatSheetResult> {
   const { settings, provider, onProgress, signal } = req;
   if (!req.guide && req.sections.length === 0) throw new AiError('other', 'Add a study guide or tick some sections in the library first.');
-  const labels = req.sections.map((s) => `${s.chapter}.${s.section}`);
+  const labels = req.sections.map((s) => s.unit);
 
   const content: ContentPart[] = [];
   if (req.guide) content.push(...guideContent(req.guide, settings));
@@ -222,9 +224,12 @@ export function cleanSheet(data: unknown): CheatSheetContent {
 
 const KEY = 'cheatsheets';
 
-export async function listCheatSheets(): Promise<StoredCheatSheet[]> {
+/** The class's cheat sheets, newest first. */
+export async function listCheatSheets(space: string): Promise<StoredCheatSheet[]> {
   const got = await chrome.storage.local.get(KEY);
-  return ((got[KEY] as StoredCheatSheet[] | undefined) ?? []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return ((got[KEY] as StoredCheatSheet[] | undefined) ?? [])
+    .filter((s) => s.space === space)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 let chain: Promise<unknown> = Promise.resolve();
@@ -239,3 +244,4 @@ function update(fn: (list: StoredCheatSheet[]) => StoredCheatSheet[]): Promise<v
 
 export const saveCheatSheet = (s: StoredCheatSheet) => update((list) => [...list.filter((x) => x.id !== s.id), s]);
 export const deleteCheatSheet = (id: string) => update((list) => list.filter((x) => x.id !== id));
+export const deleteSpaceCheatSheets = (space: string) => update((list) => list.filter((x) => x.space !== space));

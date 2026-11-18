@@ -5,6 +5,7 @@
 //   4. ask the reviewer model to check grounding and answers (same cached prefix)
 //   5. keep the problems that pass both
 
+import { getAsset, isAssetUrl } from '../core/assets';
 import type { ImageRef, Section } from '../core/model';
 import { buildBookContext, estimateTokens, type BookContext, type BookImage, type ExampleMaker } from './context';
 import { instantiateAiProblem } from './instance';
@@ -17,7 +18,8 @@ import { htmlToText } from './text';
 import { validateProblem, type CodeRunner } from './validate';
 
 export interface GenerateRequest {
-  book: string;
+  /** The class (space) the problems are saved under. */
+  space: string;
   sections: Section[];
   count: number;
   existing: StoredAiProblem[];
@@ -54,12 +56,16 @@ function mixFor(count: number, hasChallenges: boolean) {
 
 async function fetchImage(img: BookImage, signal?: AbortSignal): Promise<ContentPart | null> {
   try {
-    const res = await fetch(img.url, { signal });
-    if (!res.ok) return null;
-    const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim();
-    const mediaType = (['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const).find((t) => t === type);
+    let blob: Blob | null;
+    if (isAssetUrl(img.url)) blob = await getAsset(img.url);
+    else {
+      const res = await fetch(img.url, { signal });
+      blob = res.ok ? new Blob([await res.arrayBuffer()], { type: (res.headers.get('content-type') ?? '').split(';')[0]!.trim() }) : null;
+    }
+    if (!blob) return null;
+    const mediaType = (['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const).find((t) => t === blob.type);
     if (!mediaType) return null;
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    const bytes = new Uint8Array(await blob.arrayBuffer());
     if (bytes.length > 3_500_000) return null;
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -119,7 +125,7 @@ function sampleText(p: AiProblem, vars: Record<string, string | string[]>): Prob
 
 export async function generateProblems(req: GenerateRequest): Promise<GenerateResult> {
   const { settings, provider, onProgress, signal } = req;
-  const labels = req.sections.map((s) => `${s.chapter}.${s.section}`);
+  const labels = req.sections.map((s) => s.unit);
   const throwIfCancelled = () => {
     if (signal?.aborted) throw new AiError('cancelled', 'Cancelled.');
   };
@@ -184,7 +190,7 @@ export async function generateProblems(req: GenerateRequest): Promise<GenerateRe
       if (r?.keep && r.grounded && r.answer_correct) {
         kept.push({
           id: newProblemId(),
-          book: req.book,
+          space: req.space,
           section: c.problem.section,
           problem: c.problem,
           createdAt: new Date().toISOString(),

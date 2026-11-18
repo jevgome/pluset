@@ -65,7 +65,7 @@ function renderChallenge(b: ChallengeBlock, section: Section): HTMLElement {
     ...levels,
     h('p', { class: 'zy-muted' }, `${PLACEHOLDER} = a value that is randomized each attempt.`),
     capturedNote([`generator code (${codeLines} lines)`, 'answer rules', 'solution templates']),
-    practicePanel(b, { book: section.book, itemPrefix: `${section.chapter}.${section.section}:${b.id}` }),
+    practicePanel(b, { space: section.space, itemPrefix: `${section.unit}:${b.id}` }),
   );
 }
 
@@ -141,12 +141,13 @@ export function renderSection(section: Section): HTMLElement {
   const root = h(
     'article',
     { class: 'zy-section' },
-    h('h2', { class: 'zy-section__title' }, `${sectionLabel(section)} ${section.title}`),
+    h('h2', { class: 'zy-section__title' }, section.title && section.title !== sectionLabel(section) ? `${sectionLabel(section)} ${section.title}` : sectionLabel(section)),
     h(
       'p',
       { class: 'zy-section__summary' },
-      `${s.participation} participation activities · ${s.challenge} challenge activities · ${s.figures} images` +
-        (s.unsupported ? ` · ${s.unsupported} unsupported` : ''),
+      section.zyBook
+        ? `${s.participation} participation activities · ${s.challenge} challenge activities · ${s.figures} images` + (s.unsupported ? ` · ${s.unsupported} unsupported` : '')
+        : `${s.figures} image${s.figures === 1 ? '' : 's'}`,
     ),
     ...section.blocks.map((b) => renderBlock(b, section)),
   );

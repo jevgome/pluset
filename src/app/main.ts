@@ -1,23 +1,25 @@
 import 'katex/dist/katex.min.css';
 import './styles.css';
 
-import { normalizeSectionResponse } from '../core/normalize';
-import { sectionLabel } from '../core/model';
-import { parseSectionSpec, SectionSpecError, type SectionRequest } from '../core/sectionSpec';
-import { deleteSection, listSections, loadSectionRaw, saveSection, type SavedSectionMeta } from '../core/storage';
-import { AuthError, fetchSectionRaw, NotFoundError } from '../zybooks/api';
-import { findZySession, type ZySession } from '../zybooks/session';
+import { listAiProblems } from '../ai/store';
+import { watchAssetImages } from '../core/assets';
+import { ensureMigrated } from '../core/migrate';
+import type { Section } from '../core/model';
+import type { SessionOrder } from '../core/progress';
+import { getCurrentSpaceId, getSpace, listSpaces, setCurrentSpaceId, updateSpace, type Space } from '../core/spaces';
+import { deleteUnit, listUnits, loadUnit, type UnitMeta } from '../core/storage';
+import { startAsk } from '../ask/overlay';
+import { adapterFor } from '../sources';
+import { openAddFiles } from './addFilesPanel';
+import { runGeneration } from './aiGenerate';
+import { aiSectionPanel } from './aiSectionPanel';
+import { mountAiSettings } from './aiSettingsPanel';
+import { mountCheatSheet, type CheatSheetPanel } from './cheatSheetPanel';
+import { deleteClass, removeSource } from './classes';
+import { openAddSource, openClassWizard, openEditSource } from './classWizard';
 import { h, renderSection } from './render';
 import { runSession } from './session';
-import { mountAiSettings } from './aiSettingsPanel';
-import { aiSectionPanel } from './aiSectionPanel';
-import { runGeneration } from './aiGenerate';
-import { mountCheatSheet, type CheatSheetPanel } from './cheatSheetPanel';
 import { runSummaries } from './summaryPanel';
-import { startAsk } from '../ask/overlay';
-import { listAiProblems } from '../ai/store';
-import type { SessionOrder } from '../core/progress';
-import type { Section } from '../core/model';
 
 const $ = <T extends HTMLElement>(id: string) => {
   const el = document.getElementById(id);
@@ -25,14 +27,18 @@ const $ = <T extends HTMLElement>(id: string) => {
   return el as T;
 };
 
-const connectBtn = $<HTMLButtonElement>('connect');
-const connectStatus = $('connect-status');
-const bookInput = $<HTMLInputElement>('book');
-const specInput = $<HTMLInputElement>('spec');
-const fetchBtn = $<HTMLButtonElement>('fetch');
-const fetchLog = $('fetch-log');
+const classSelect = $<HTMLSelectElement>('class-select');
+const classNewBtn = $<HTMLButtonElement>('class-new');
+const classActions = $('class-actions');
+const classRenameBtn = $<HTMLButtonElement>('class-rename');
+const classDeleteBtn = $<HTMLButtonElement>('class-delete');
+const sourcesPanel = $('sources-panel');
+const sourcesEl = $('sources');
+const addSourceBtn = $<HTMLButtonElement>('add-source');
+const addFilesBtn = $<HTMLButtonElement>('add-files');
+const syncLog = $('sync-log');
+const libraryPanel = $('library-panel');
 const libraryEl = $('library');
-const importInput = $<HTMLInputElement>('import');
 const viewer = $('viewer');
 const orderSelect = $<HTMLSelectElement>('order');
 const startPracticeBtn = $<HTMLButtonElement>('start-practice');
@@ -42,247 +48,287 @@ const genCountSelect = $<HTMLSelectElement>('gen-count');
 const cheatSheetBtn = $<HTMLButtonElement>('cheat-sheet');
 const summarizeBtn = $<HTMLButtonElement>('summarize');
 
-let session: ZySession | null = null;
-/** The open cheat sheet panel, told when the ticked sections change. */
-let cheatSheet: { panel: CheatSheetPanel; el: HTMLElement } | null = null;
-let openKey: string | null = null;
-/** Sections ticked for practice (metaKey). */
+/** The class shown in the sidebar. */
+let space: Space | null = null;
+let openUnit: string | null = null;
+/** Units ticked in the library (labels within the current class). */
 const selected = new Set<string>();
+/** The open cheat sheet panel, told when the ticked items change. */
+let cheatSheet: { panel: CheatSheetPanel; el: HTMLElement } | null = null;
 
-const metaKey = (m: Pick<SavedSectionMeta, 'book' | 'chapter' | 'section'>) => `${m.book}:${m.chapter}.${m.section}`;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function setStatus(el: HTMLElement, text: string, tone: 'ok' | 'error' | 'info' = 'info') {
-  el.textContent = text;
-  el.dataset.tone = tone;
-}
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function log(text: string, tone: 'ok' | 'error' | 'info' = 'info') {
   const li = h('li', {}, text);
   li.dataset.tone = tone;
-  fetchLog.append(li);
+  syncLog.append(li);
   li.scrollIntoView({ block: 'nearest' });
 }
 
-/* ---------- Connect ---------- */
+/** A fresh panel in the viewer (closing whatever was open there). */
+function viewerPanel(): HTMLElement {
+  openUnit = null;
+  viewer.scrollTop = 0;
+  const el = h('div', { class: 'zy-section' });
+  viewer.replaceChildren(el);
+  return el;
+}
 
-async function connect(): Promise<ZySession | null> {
-  setStatus(connectStatus, 'Looking for a zyBooks tab…');
-  try {
-    session = await findZySession();
-    if (session.book && !bookInput.value.trim()) bookInput.value = session.book;
-    const tokenNote = session.tokens.length ? 'login found' : 'no login token found (will try cookies)';
-    setStatus(connectStatus, `Connected${session.book ? ` to ${session.book}` : ''} · ${tokenNote}.`, 'ok');
-    return session;
-  } catch (e) {
-    session = null;
-    setStatus(connectStatus, errorMessage(e), 'error');
-    return null;
+function showEmpty() {
+  openUnit = null;
+  viewer.replaceChildren(
+    h(
+      'div',
+      { class: 'empty' },
+      h('h2', {}, space ? space.name : 'Nothing open yet'),
+      h('p', {}, space ? 'Sync a source or add files, then pick an item from the library.' : 'Create a class to get started.'),
+    ),
+  );
+}
+
+/* ---------- Classes ---------- */
+
+async function refreshClasses() {
+  const spaces = await listSpaces();
+  const current = await getCurrentSpaceId();
+  space = current ? await getSpace(current) : null;
+  classSelect.replaceChildren(...spaces.map((s) => h('option', { value: s.id }, s.name)));
+  if (space) classSelect.value = space.id;
+  const has = Boolean(space);
+  classSelect.hidden = !has;
+  classActions.hidden = !has;
+  sourcesPanel.hidden = !has;
+  libraryPanel.hidden = !has;
+  renderSources();
+}
+
+async function switchClass(id: string | null) {
+  await setCurrentSpaceId(id);
+  selected.clear();
+  syncLog.replaceChildren();
+  await refreshClasses();
+  await refreshLibrary();
+  if (space) showEmpty();
+  else welcome();
+}
+
+function welcome() {
+  openClassWizard(viewerPanel(), (s) => void switchClass(s.id).then(() => afterCreate(s)));
+}
+
+/** After creating a class: sync the sources that sync automatically, and point at Add files for the rest. */
+async function afterCreate(s: Space) {
+  const auto = s.sources.filter((src) => adapterFor(src.kind).status === 'auto');
+  const manual = s.sources.filter((src) => adapterFor(src.kind).status !== 'auto');
+  for (const src of auto) await syncSource(src.id);
+  if (manual.length) {
+    openAddFiles(viewerPanel(), s, () => void refreshClasses().then(refreshLibrary));
+    log(`${manual.map((m) => m.name).join(', ')}: add the notes with “Add files” for now.`);
   }
 }
 
-connectBtn.addEventListener('click', () => void connect());
+classSelect.addEventListener('change', () => void switchClass(classSelect.value));
+classNewBtn.addEventListener('click', () =>
+  openClassWizard(
+    viewerPanel(),
+    (s) => void switchClass(s.id).then(() => afterCreate(s)),
+    () => showEmpty(),
+  ),
+);
+classRenameBtn.addEventListener('click', async () => {
+  if (!space) return;
+  const name = prompt('Rename this class:', space.name)?.trim();
+  if (!name) return;
+  await updateSpace(space.id, (s) => ({ ...s, name }));
+  await refreshClasses();
+});
+classDeleteBtn.addEventListener('click', async () => {
+  if (!space) return;
+  const n = (await listUnits(space.id)).length;
+  if (!confirm(`Delete “${space.name}” and everything in it (${plural(n, 'item')}, its generated problems, summaries, cheat sheets and practice history)? This can’t be undone.`)) return;
+  await deleteClass(space);
+  await switchClass((await listSpaces())[0]?.id ?? null);
+});
 
-/* ---------- Capture ---------- */
+/* ---------- Sources ---------- */
 
-async function captureOne(book: string, chapter: number, section: number, tokens: string[]): Promise<SavedSectionMeta> {
-  const raw = await fetchSectionRaw(book, chapter, section, tokens);
-  const normalized = normalizeSectionResponse(raw, book); // validates the response shape
-  const meta: SavedSectionMeta = {
-    book,
-    chapter: normalized.chapter || chapter,
-    section: normalized.section || section,
-    title: normalized.title,
-    fetchedAt: new Date().toISOString(),
-  };
-  await saveSection(meta, raw);
-  return meta;
+function renderSources() {
+  sourcesEl.replaceChildren();
+  if (!space) return;
+  if (!space.sources.length) sourcesEl.append(h('li', { class: 'hint' }, 'No sources yet.'));
+  for (const src of space.sources) {
+    const adapter = adapterFor(src.kind);
+    const sync = h('button', { type: 'button', class: 'secondary sources__sync' }, adapter.status === 'auto' ? 'Sync' : 'Add files') as HTMLButtonElement;
+    sync.addEventListener('click', () => (adapter.status === 'auto' ? void syncSource(src.id) : openAddFiles(viewerPanel(), space!, () => void refreshClasses().then(refreshLibrary))));
+    const edit = h('button', { type: 'button', class: 'link-button' }, 'Settings');
+    edit.addEventListener('click', () =>
+      openEditSource(viewerPanel(), space!, src, adapter, () => void refreshClasses().then(showEmpty), showEmpty),
+    );
+    const remove = h('button', { type: 'button', class: 'link-button link-button--danger' }, 'Remove');
+    remove.addEventListener('click', async () => {
+      const n = (await listUnits(space!.id)).filter((u) => u.source === src.id).length;
+      if (!confirm(`Remove the ${src.name} source${n ? ` and its ${plural(n, 'item')}` : ''} from ${space!.name}?`)) return;
+      await removeSource(space!, src.id);
+      await refreshClasses();
+      await refreshLibrary();
+    });
+    const when = src.lastSync ? `synced ${new Date(src.lastSync).toLocaleDateString()}` : adapter.status === 'planned' ? 'automatic sync coming soon' : '';
+    sourcesEl.append(
+      h(
+        'li',
+        { class: 'sources__item' },
+        h('div', { class: 'sources__head' }, h('strong', {}, src.name), sync),
+        h('div', { class: 'sources__summary' }, adapter.summary(src.config as never)),
+        h('div', { class: 'sources__meta' }, when ? h('span', { class: 'zy-muted' }, when) : '', edit, remove),
+      ),
+    );
+  }
 }
 
-async function capture() {
-  const book = bookInput.value.trim();
-  if (!book) {
-    log('Enter the book code first (Connect fills it in automatically).', 'error');
-    return;
-  }
-  let requests: SectionRequest[];
+let syncing = false;
+async function syncSource(sourceId: string) {
+  if (!space || syncing) return;
+  const src = space.sources.find((s) => s.id === sourceId);
+  if (!src) return;
+  const adapter = adapterFor(src.kind);
+  if (!adapter.sync) return;
+  syncing = true;
+  syncLog.replaceChildren();
+  log(`Syncing ${src.name}…`);
+  const controller = new AbortController();
   try {
-    requests = parseSectionSpec(specInput.value);
-  } catch (e) {
-    log(e instanceof SectionSpecError ? e.message : errorMessage(e), 'error');
-    return;
-  }
-  if (requests.length === 0) {
-    log('Enter one or more sections, like 8.5 or 8.1-8.4.', 'error');
-    return;
-  }
-
-  fetchBtn.disabled = true;
-  fetchLog.replaceChildren();
-  try {
-    const s = session ?? (await connect());
-    const tokens = s?.tokens ?? [];
-    let captured = 0;
-
-    for (const req of requests) {
-      if (req.kind === 'section') {
-        try {
-          const meta = await captureOne(book, req.chapter, req.section, tokens);
-          log(`✓ ${sectionLabel(meta)} ${meta.title}`, 'ok');
-          captured++;
-        } catch (e) {
-          log(`✗ ${req.chapter}.${req.section}: ${e instanceof NotFoundError ? 'no such section.' : errorMessage(e)}`, 'error');
-          if (e instanceof AuthError) return;
-        }
-        await sleep(250);
-        continue;
-      }
-
-      // Whole chapter: walk sections until zyBooks stops returning them.
-      log(`Chapter ${req.chapter}…`);
-      for (let sec = 1; sec <= 60; sec++) {
-        try {
-          const meta = await captureOne(book, req.chapter, sec, tokens);
-          log(`✓ ${sectionLabel(meta)} ${meta.title}`, 'ok');
-          captured++;
-        } catch (e) {
-          // After the first section, a failure most likely means we've passed the last section.
-          if (sec > 1 && (e instanceof NotFoundError || e instanceof AuthError)) break;
-          log(`✗ ${req.chapter}.${sec}: ${e instanceof NotFoundError ? 'chapter not found.' : errorMessage(e)}`, 'error');
-          if (e instanceof AuthError) return;
-          break;
-        }
-        await sleep(250);
-      }
+    const res = await adapter.sync({ space, source: src as never, onProgress: (m) => log(m), signal: controller.signal });
+    if (res.message) log(res.message, res.added || res.updated ? 'info' : 'error');
+    for (const f of res.failed) log(`✗ ${f}`, 'error');
+    if (res.added || res.updated) {
+      log(`Done: ${plural(res.added + res.updated, 'item')} synced.`, 'ok');
+      await updateSpace(space.id, (s) => ({ ...s, sources: s.sources.map((x) => (x.id === src.id ? { ...x, lastSync: new Date().toISOString() } : x)) }));
     }
-    log(`Done: ${captured} section${captured === 1 ? '' : 's'} captured.`, captured ? 'ok' : 'error');
+  } catch (e) {
+    log(`✗ ${errorMessage(e)}`, 'error');
   } finally {
-    fetchBtn.disabled = false;
+    syncing = false;
+    await refreshClasses();
     await refreshLibrary();
   }
 }
 
-fetchBtn.addEventListener('click', () => void capture());
-specInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') void capture();
+addSourceBtn.addEventListener('click', () => {
+  if (space) openAddSource(viewerPanel(), space, (s) => void refreshClasses().then(() => afterCreate({ ...s, sources: s.sources.slice(space!.sources.length) })), showEmpty);
+});
+addFilesBtn.addEventListener('click', () => {
+  if (space) openAddFiles(viewerPanel(), space, () => void refreshClasses().then(refreshLibrary));
 });
 
 /* ---------- Library ---------- */
 
 async function refreshLibrary() {
-  const items = await listSections();
   libraryEl.replaceChildren();
-  if (items.length === 0) {
-    libraryEl.append(h('p', { class: 'hint' }, 'No sections captured yet.'));
+  if (!space) return;
+  const units = await listUnits(space.id);
+  const present = new Set(units.map((u) => u.unit));
+  for (const k of selected) if (!present.has(k)) selected.delete(k);
+  updateButtons();
+  if (!units.length) {
+    libraryEl.append(h('p', { class: 'hint' }, 'Nothing here yet. Sync a source or add files.'));
     return;
   }
-  const byBook = new Map<string, SavedSectionMeta[]>();
-  for (const m of items) byBook.set(m.book, [...(byBook.get(m.book) ?? []), m]);
+  const bySource = new Map<string, UnitMeta[]>();
+  for (const u of units) bySource.set(u.source, [...(bySource.get(u.source) ?? []), u]);
 
-  // Forget selections for sections that were deleted.
-  const existing = new Set(items.map(metaKey));
-  for (const k of selected) if (!existing.has(k)) selected.delete(k);
-  updateStartButton();
-
-  for (const [book, metas] of byBook) {
+  for (const [sourceId, metas] of bySource) {
+    const name = space.sources.find((s) => s.id === sourceId)?.name ?? 'Other';
     const list = h('ul', { class: 'library__list' });
-    const all = h('input', { type: 'checkbox', 'aria-label': `Select all sections of ${book}` }) as HTMLInputElement;
+    const all = h('input', { type: 'checkbox', 'aria-label': `Select all of ${name}` }) as HTMLInputElement;
+    const boxes: HTMLInputElement[] = [];
     const syncAll = () => {
-      const n = metas.filter((m) => selected.has(metaKey(m))).length;
+      const n = metas.filter((m) => selected.has(m.unit)).length;
       all.checked = n === metas.length;
       all.indeterminate = n > 0 && n < metas.length;
     };
-    const boxes: HTMLInputElement[] = [];
     all.addEventListener('change', () => {
-      for (const m of metas) (all.checked ? selected.add(metaKey(m)) : selected.delete(metaKey(m)));
+      for (const m of metas) (all.checked ? selected.add(m.unit) : selected.delete(m.unit));
       for (const b of boxes) b.checked = all.checked;
-      updateStartButton();
+      updateButtons();
     });
     for (const m of metas) {
-      const box = h('input', { type: 'checkbox', 'aria-label': `Practice ${sectionLabel(m)}` }) as HTMLInputElement;
-      box.checked = selected.has(metaKey(m));
+      const box = h('input', { type: 'checkbox', 'aria-label': `Select ${m.unit}` }) as HTMLInputElement;
+      box.checked = selected.has(m.unit);
       box.addEventListener('change', () => {
-        if (box.checked) selected.add(metaKey(m));
-        else selected.delete(metaKey(m));
+        if (box.checked) selected.add(m.unit);
+        else selected.delete(m.unit);
         syncAll();
-        updateStartButton();
+        updateButtons();
       });
       boxes.push(box);
-      const open = h('button', { type: 'button', class: 'library__open' }, h('span', { class: 'library__num' }, sectionLabel(m)), ` ${m.title}`);
-      if (metaKey(m) === openKey) open.setAttribute('aria-current', 'true');
+      const showTitle = m.title && m.title !== m.unit;
+      const open = h('button', { type: 'button', class: 'library__open', title: `${m.unit}${showTitle ? ` ${m.title}` : ''}` }, h('span', { class: 'library__num' }, m.unit), showTitle ? ` ${m.title}` : '');
+      if (m.unit === openUnit) open.setAttribute('aria-current', 'true');
       open.addEventListener('click', () => void openSection(m));
-      const del = h('button', { type: 'button', class: 'library__delete', 'aria-label': `Delete ${sectionLabel(m)}`, title: 'Delete' }, '×');
+      const del = h('button', { type: 'button', class: 'library__delete', 'aria-label': `Delete ${m.unit}`, title: 'Delete' }, '×');
       del.addEventListener('click', async () => {
-        await deleteSection(m);
-        if (metaKey(m) === openKey) showEmpty();
+        if (!confirm(`Delete “${m.unit}” from ${space!.name}?`)) return;
+        await deleteUnit(m.space, m.unit);
+        if (m.unit === openUnit) showEmpty();
         await refreshLibrary();
       });
       list.append(h('li', {}, box, open, del));
     }
     syncAll();
-    libraryEl.append(h('label', { class: 'library__book' }, all, book), list);
+    libraryEl.append(h('label', { class: 'library__book' }, all, name), list);
   }
 }
 
-function showEmpty() {
-  openKey = null;
-  viewer.replaceChildren(h('div', { class: 'empty' }, h('h2', {}, 'Nothing open yet'), h('p', {}, 'Pick a section from the library.')));
-}
-
-async function openSection(m: SavedSectionMeta) {
-  const raw = await loadSectionRaw(m);
-  if (!raw) {
-    viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, 'That section is missing from storage.'));
-    return;
-  }
+async function openSection(m: UnitMeta) {
   try {
-    const section = normalizeSectionResponse(raw, m.book);
-    openKey = metaKey(m);
+    const section = await loadUnit(m.space, m.unit);
+    if (!section) throw new Error('It’s missing from storage.');
+    openUnit = m.unit;
     viewer.replaceChildren(renderSection(section), aiSectionPanel(section));
     viewer.scrollTop = 0;
   } catch (e) {
-    viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `Couldn't read this section: ${errorMessage(e)}`));
+    viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `Couldn't open this item: ${errorMessage(e)}`));
   }
   await refreshLibrary();
 }
 
-/* ---------- Practice ---------- */
+/* ---------- Practice and study tools ---------- */
 
-function updateStartButton() {
-  startPracticeBtn.disabled = selected.size === 0;
-  generateAiBtn.disabled = selected.size === 0;
-  generateAiBtn.textContent = selected.size ? `Generate AI problems for ${selected.size}` : 'Generate AI problems';
-  startPracticeBtn.textContent = selected.size ? `Practice ${selected.size} section${selected.size === 1 ? '' : 's'}` : 'Practice selected';
-  summarizeBtn.disabled = selected.size === 0;
-  summarizeBtn.textContent = selected.size ? `Summarize ${selected.size} section${selected.size === 1 ? '' : 's'}` : 'Summarize selected';
+function updateButtons() {
+  const n = selected.size;
+  startPracticeBtn.disabled = n === 0;
+  generateAiBtn.disabled = n === 0;
+  summarizeBtn.disabled = n === 0;
+  generateAiBtn.textContent = n ? `Generate AI problems for ${n}` : 'Generate AI problems';
+  startPracticeBtn.textContent = n ? `Practice ${plural(n, 'item')}` : 'Practice selected';
+  summarizeBtn.textContent = n ? `Summarize ${plural(n, 'item')}` : 'Summarize selected';
   if (cheatSheet?.el.isConnected) cheatSheet.panel.refreshSections();
 }
 
 async function selectedSections(): Promise<Section[]> {
-  const metas = (await listSections()).filter((m) => selected.has(metaKey(m)));
+  if (!space) return [];
+  const metas = (await listUnits(space.id)).filter((m) => selected.has(m.unit));
   const sections: Section[] = [];
   for (const m of metas) {
-    const raw = await loadSectionRaw(m);
     try {
-      if (raw) sections.push(normalizeSectionResponse(raw, m.book));
+      const s = await loadUnit(m.space, m.unit);
+      if (s) sections.push(s);
     } catch {
-      /* skip unreadable sections */
+      /* skip unreadable units */
     }
   }
   return sections;
 }
 
 startPracticeBtn.addEventListener('click', async () => {
+  if (!space) return;
   const sections = await selectedSections();
-  const ai = includeAiBox.checked
-    ? (await Promise.all([...new Set(sections.map((s) => s.book))].map((b) => listAiProblems(b)))).flat()
-    : [];
-  openKey = null;
+  const ai = includeAiBox.checked ? await listAiProblems(space.id) : [];
+  const el = viewerPanel();
   await refreshLibrary();
-  viewer.scrollTop = 0;
   await runSession(
-    viewer,
+    el,
     sections,
     orderSelect.value as SessionOrder,
     () => {
@@ -295,70 +341,45 @@ startPracticeBtn.addEventListener('click', async () => {
 
 generateAiBtn.addEventListener('click', async () => {
   const sections = await selectedSections();
-  const books = new Set(sections.map((s) => s.book));
-  if (books.size > 1) {
-    viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, 'Select sections from one book at a time to generate problems.'));
-    return;
-  }
-  openKey = null;
+  const el = viewerPanel();
   await refreshLibrary();
-  viewer.scrollTop = 0;
-  const panel = h('div', { class: 'zy-section' });
-  viewer.replaceChildren(panel);
   generateAiBtn.disabled = true;
   try {
-    await runGeneration(panel, sections, Number(genCountSelect.value));
+    await runGeneration(el, sections, Number(genCountSelect.value));
   } finally {
-    updateStartButton();
+    updateButtons();
   }
 });
-
-/* ---------- Summaries ---------- */
 
 summarizeBtn.addEventListener('click', async () => {
   const sections = await selectedSections();
-  openKey = null;
+  const el = viewerPanel();
   await refreshLibrary();
-  viewer.scrollTop = 0;
-  const el = h('div', { class: 'zy-section' });
-  viewer.replaceChildren(el);
   await runSummaries(el, sections);
 });
 
-/* ---------- Cheat sheet ---------- */
-
 cheatSheetBtn.addEventListener('click', async () => {
-  openKey = null;
+  if (!space) return;
+  const el = viewerPanel();
   await refreshLibrary();
-  viewer.scrollTop = 0;
-  const el = h('div', { class: 'zy-section' });
-  viewer.replaceChildren(el);
-  cheatSheet = { el, panel: mountCheatSheet(el, selectedSections) };
+  cheatSheet = { el, panel: mountCheatSheet(el, space.id, selectedSections) };
 });
 
-/* ---------- Import ---------- */
+/* ---------- Start ---------- */
 
-importInput.addEventListener('change', async () => {
-  const files = [...(importInput.files ?? [])];
-  importInput.value = '';
-  fetchLog.replaceChildren();
-  const book = bookInput.value.trim() || 'imported';
-  let last: SavedSectionMeta | null = null;
-  for (const file of files) {
-    try {
-      const raw: unknown = JSON.parse(await file.text());
-      const section = normalizeSectionResponse(raw, book);
-      last = { book, chapter: section.chapter, section: section.section, title: section.title, fetchedAt: new Date().toISOString() };
-      await saveSection(last, raw);
-      log(`✓ Imported ${sectionLabel(last)} ${last.title} from ${file.name}`, 'ok');
-    } catch (e) {
-      log(`✗ ${file.name}: ${errorMessage(e)}`, 'error');
-    }
-  }
-  await refreshLibrary();
-  if (last) await openSection(last);
-});
-
-void refreshLibrary();
+watchAssetImages();
 void mountAiSettings($('ai-settings'));
 startAsk({ shortcut: 'Alt+Shift+A', tabId: async () => (await chrome.tabs.getCurrent())?.id });
+
+void (async () => {
+  try {
+    await ensureMigrated();
+  } catch (e) {
+    viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `Couldn’t update your saved data: ${errorMessage(e)}`));
+    return;
+  }
+  await refreshClasses();
+  await refreshLibrary();
+  if (space) showEmpty();
+  else welcome();
+})();

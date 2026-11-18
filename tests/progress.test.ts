@@ -78,6 +78,6 @@ describe('orderItems', () => {
 
 describe('itemKey', () => {
   it('identifies one level of one activity', () => {
-    expect(itemKey(8, 5, 130936836, 2)).toBe('8.5:130936836:2');
+    expect(itemKey('8.5', 130936836, 2)).toBe('8.5:130936836:2');
   });
 });

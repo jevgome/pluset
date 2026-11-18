@@ -2,6 +2,8 @@
 // or an image) into what the AI request needs: its text, plus the original PDF or
 // image for providers that can read those directly.
 
+import { zipEntryText } from '../core/zip';
+
 export interface StudyGuide {
   name: string;
   /** Extracted text ("" when none could be extracted, e.g. an image or a scanned PDF). */
@@ -23,6 +25,8 @@ const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', g
 const TEXT_EXT = new Set(['txt', 'md', 'markdown', 'tex', 'text', 'csv']);
 
 export class StudyGuideError extends Error {}
+
+export { zipEntryText };
 
 export function toBase64(bytes: Uint8Array): string {
   let bin = '';
@@ -88,43 +92,7 @@ async function pdfText(bytes: Uint8Array): Promise<{ text: string; pages: number
 
 /* ---------- Word (.docx) ---------- */
 
-/** Reads one file out of a ZIP archive (stored or deflated), or null if it isn't there. */
-export async function zipEntryText(buf: ArrayBuffer, name: string): Promise<string | null> {
-  const bytes = new Uint8Array(buf);
-  const v = new DataView(buf);
-  let eocd = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65_557); i--) {
-    if (v.getUint32(i, true) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd < 0) return null;
-  const count = v.getUint16(eocd + 10, true);
-  let p = v.getUint32(eocd + 16, true);
-  const dec = new TextDecoder();
-  for (let n = 0; n < count && p + 46 <= bytes.length; n++) {
-    if (v.getUint32(p, true) !== 0x02014b50) return null;
-    const method = v.getUint16(p + 10, true);
-    const size = v.getUint32(p + 20, true);
-    const nameLen = v.getUint16(p + 28, true);
-    const extraLen = v.getUint16(p + 30, true);
-    const commentLen = v.getUint16(p + 32, true);
-    const local = v.getUint32(p + 42, true);
-    if (dec.decode(bytes.subarray(p + 46, p + 46 + nameLen)) === name) {
-      const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
-      const data = bytes.slice(start, start + size);
-      if (method === 0) return dec.decode(data);
-      if (method !== 8) return null;
-      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      return dec.decode(await new Response(stream).arrayBuffer());
-    }
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  return null;
-}
-
-const decodeXml = (s: string) =>
+export const decodeXml = (s: string) =>
   s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, e: string) => {
     const named: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
     if (named[e.toLowerCase()]) return named[e.toLowerCase()]!;

@@ -1,6 +1,6 @@
-// Per-problem practice history, stored locally per book, and the ordering logic
-// for practice sessions. An "item" is one level of one challenge activity:
-// key = "<chapter>.<section>:<content resource id>:<level index>".
+// Per-problem practice history, stored locally per class (space), and the ordering
+// logic for practice sessions. An "item" is one level of one challenge activity:
+// key = "<unit>:<content resource id>:<level index>" (or an AI problem's key).
 
 export interface ItemStats {
   /** Problem instances the student checked at least once. */
@@ -21,8 +21,7 @@ export interface OutcomeLike {
   viewedSolution: boolean;
 }
 
-export const itemKey = (chapter: number, section: number, blockId: number, level: number) =>
-  `${chapter}.${section}:${blockId}:${level}`;
+export const itemKey = (unit: string, blockId: number, level: number) => `${unit}:${blockId}:${level}`;
 
 /** Folds one finished problem into the stats. Unattempted problems don't count. */
 export function applyOutcome(prev: ItemStats | undefined, o: OutcomeLike, now: number): ItemStats | undefined {
@@ -75,10 +74,10 @@ export function orderItems<T extends { key: string }>(
 
 /* ---------- storage ---------- */
 
-const storageKey = (book: string) => `progress:${book}`;
+const storageKey = (space: string) => `progress:${space}`;
 
-export async function loadProgress(book: string): Promise<ProgressMap> {
-  const key = storageKey(book);
+export async function loadProgress(space: string): Promise<ProgressMap> {
+  const key = storageKey(space);
   const got = await chrome.storage.local.get(key);
   return (got[key] as ProgressMap | undefined) ?? {};
 }
@@ -86,18 +85,18 @@ export async function loadProgress(book: string): Promise<ProgressMap> {
 // Serialize writes so quick successive outcomes don't overwrite each other.
 let writeChain: Promise<unknown> = Promise.resolve();
 
-export function recordOutcome(book: string, key: string, o: OutcomeLike): Promise<void> {
+export function recordOutcome(space: string, key: string, o: OutcomeLike): Promise<void> {
   if (!o.attempted) return Promise.resolve();
   const write = writeChain.then(async () => {
-    const progress = await loadProgress(book);
+    const progress = await loadProgress(space);
     const next = applyOutcome(progress[key], o, Date.now());
     if (next) progress[key] = next;
-    await chrome.storage.local.set({ [storageKey(book)]: progress });
+    await chrome.storage.local.set({ [storageKey(space)]: progress });
   });
   writeChain = write.catch(() => {});
   return write;
 }
 
-export async function clearProgress(book: string): Promise<void> {
-  await chrome.storage.local.remove(storageKey(book));
+export async function clearProgress(space: string): Promise<void> {
+  await chrome.storage.local.remove(storageKey(space));
 }

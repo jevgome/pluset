@@ -41,7 +41,7 @@ export interface CheatSheetPanel {
   refreshSections(): void;
 }
 
-export function mountCheatSheet(panel: HTMLElement, getSections: () => Promise<Section[]>): CheatSheetPanel {
+export function mountCheatSheet(panel: HTMLElement, space: string, getSections: () => Promise<Section[]>): CheatSheetPanel {
   injectCss();
   let guide: StudyGuide | null = null;
 
@@ -64,9 +64,9 @@ export function mountCheatSheet(panel: HTMLElement, getSections: () => Promise<S
       'section',
       { class: 'zy-gen cs-panel' },
       h('h3', {}, 'Cheat sheet'),
-      h('p', { class: 'hint' }, 'Up to two pages, mostly equations with the assumptions and special cases for using them, plus key definitions and concepts. Written by the AI model chosen in AI settings, only from your study guide and the sections you tick in the library.'),
+      h('p', { class: 'hint' }, 'Up to two pages, mostly equations with the assumptions and special cases for using them, plus key definitions and concepts. Written by the AI model chosen in AI settings, only from your study guide and the items you tick in the library.'),
       h('label', { class: 'field' }, h('span', {}, 'Study guide (PDF, Word, text or image)'), h('span', { class: 'cs-file' }, fileInput, fileStatus)),
-      h('div', { class: 'field' }, h('span', {}, 'Book sections'), sectionsNote),
+      h('div', { class: 'field' }, h('span', {}, 'Class material'), sectionsNote),
       h('label', { class: 'field' }, h('span', {}, 'Cover only'), focusInput),
       h('div', { class: 'cs-options' }, h('label', { class: 'field' }, h('span', {}, 'Paper'), paperSelect), h('label', { class: 'field' }, h('span', {}, 'Layout'), colsSelect)),
       h('div', { class: 'cs-actions' }, makeBtn),
@@ -82,7 +82,7 @@ export function mountCheatSheet(panel: HTMLElement, getSections: () => Promise<S
     const labels = (await getSections()).map(sectionLabel);
     sectionsNote.textContent = labels.length
       ? `${labels.join(', ')} (ticked in the library)`
-      : 'None ticked. Tick sections in the library to give the AI the book’s equations and conditions.';
+      : 'None ticked. Tick items in the library to give the AI their equations and conditions.';
   };
 
   const refreshModel = async () => {
@@ -92,7 +92,7 @@ export function mountCheatSheet(panel: HTMLElement, getSections: () => Promise<S
   };
 
   const refreshSaved = async () => {
-    const list = await listCheatSheets();
+    const list = await listCheatSheets(space);
     saved.hidden = list.length === 0;
     savedList.replaceChildren(
       ...list.map((s) => {
@@ -164,6 +164,7 @@ export function mountCheatSheet(panel: HTMLElement, getSections: () => Promise<S
       settle();
       const stored: StoredCheatSheet = {
         id: crypto.randomUUID(),
+        space,
         createdAt: new Date().toISOString(),
         model: res.model,
         guideName: guide?.name ?? null,
@@ -265,7 +266,7 @@ function newPage(s: StoredCheatSheet, first: boolean): { page: HTMLElement; cols
   cols.style.setProperty('--cs-cols', String(s.columns));
   const page = h('div', { class: `cs-page cs-page--${s.paper}` });
   if (first) {
-    const meta = [s.sections.length ? `zyBooks ${s.sections.join(', ')}` : '', s.guideName ?? ''].filter(Boolean).join(' · ');
+    const meta = [s.sections.join(', '), s.guideName ?? ''].filter(Boolean).join(' · ');
     const head = h('div', { class: 'cs-head' }, h('span', { class: 'cs-title' }, s.sheet.title), h('span', { class: 'cs-meta' }, meta));
     typeset(head);
     page.append(head);

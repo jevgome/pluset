@@ -30,6 +30,7 @@ import { h, typeset } from './dom';
 import { downloadFile, escapeHtml, katexCss, printPdf } from './exportDoc';
 import { sanitizeHtml } from './sanitize';
 import { toBase64 } from '../ai/studyGuide';
+import { getAsset } from '../core/assets';
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -141,9 +142,9 @@ async function inlineImages(root: HTMLElement) {
     [...root.querySelectorAll('img')].map(async (img) => {
       img.removeAttribute('loading');
       try {
-        const res = await fetch(img.src);
-        if (!res.ok) return;
-        const blob = await res.blob();
+        // Images stored with the unit may not have been displayed yet (no src): read them directly.
+        const blob = img.dataset.asset ? await getAsset(img.dataset.asset) : await fetch(img.src).then((r) => (r.ok ? r.blob() : null));
+        if (!blob) return;
         const type = blob.type.startsWith('image/') ? blob.type : 'image/png';
         img.src = `data:${type};base64,${toBase64(new Uint8Array(await blob.arrayBuffer()))}`;
       } catch {
@@ -214,7 +215,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
       'section',
       { class: 'zy-gen cs-panel' },
       h('h3', {}, `Summaries: ${labels.join(', ')}`),
-      h('p', { class: 'hint' }, 'Study notes for each section, with the book’s figures where they help. Written by the AI model chosen in AI settings and saved per detail level, so switching back to a level you already made is instant. Download PDF opens the print dialog: choose “Save as PDF”.'),
+      h('p', { class: 'hint' }, 'Study notes for each item, with its figures where they help. Written by the AI model chosen in AI settings and saved per detail level, so switching back to a level you already made is instant. Download PDF opens the print dialog: choose “Save as PDF”.'),
       detailControl,
       steps,
       status,
@@ -224,7 +225,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
   );
 
   const saved = async (section: Section, level = detail): Promise<StoredSummary | null> =>
-    (await loadSummaries(section.book))[summaryKey(sectionLabel(section), level)] ?? null;
+    (await loadSummaries(section.space))[summaryKey(sectionLabel(section), level)] ?? null;
 
   const fill = (section: Section, stored: StoredSummary | null, state: SlotState = 'missing', error = '') => {
     const label = sectionLabel(section);
@@ -259,7 +260,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
 
   /** Shows what's saved at the current level. */
   const showLevel = async () => {
-    docSub.textContent = `${detailLevel(detail).name} study notes from your zyBooks sections.`;
+    docSub.textContent = `${detailLevel(detail).name} study notes from your class material.`;
     missing = [];
     for (const s of sections) {
       const stored = await saved(s);
