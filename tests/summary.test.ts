@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanSummary, summaryInstructions } from '../src/ai/summary';
+import { cleanSummary, detailLevel, summaryInstructions, summaryKey } from '../src/ai/summary';
 
 describe('section summaries', () => {
   it('cleans model output', () => {
@@ -34,5 +34,21 @@ describe('section summaries', () => {
     expect(t).toMatch(/Note boxes/);
     expect(t).toMatch(/will not see any pictures/);
     expect(t).toMatch(/assumption/);
+  });
+
+  it('scales the instructions with the detail level', () => {
+    const essentials = summaryInstructions('8.5', 'Minor losses', 1);
+    expect(essentials).toMatch(/ESSENTIALS/);
+    expect(essentials).toMatch(/under 5 minutes/);
+    expect(essentials).not.toMatch(/nothing important may be lost/);
+    expect(summaryInstructions('8.5', 'Minor losses', 4)).toMatch(/DETAILED[\s\S]*nothing important may be lost/);
+    expect(summaryInstructions('8.5', 'Minor losses')).toBe(summaryInstructions('8.5', 'Minor losses', 5));
+  });
+
+  it('keeps complete summaries under the plain label so older saves still load', () => {
+    expect(summaryKey('8.5', 5)).toBe('8.5');
+    expect(summaryKey('8.5', 1)).toBe('8.5@1');
+    expect(detailLevel(0).level).toBe(1);
+    expect(detailLevel(9).level).toBe(5);
   });
 });

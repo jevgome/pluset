@@ -44,7 +44,26 @@ export interface StoredSummary {
   summary: SectionSummary;
   createdAt: string;
   model: string;
+  /** Detail level 1-5 (summaries saved before levels existed are 5). */
+  detail?: number;
 }
+
+export interface DetailLevel {
+  level: number;
+  name: string;
+  hint: string;
+}
+
+/** 1 = shortest, 5 = complete notes. */
+export const DETAIL_LEVELS: DetailLevel[] = [
+  { level: 1, name: 'Essentials', hint: 'The main concepts and equations only; each section reads in under 5 minutes.' },
+  { level: 2, name: 'Brief', hint: 'Main concepts, equations with their key assumptions, and the most important notes.' },
+  { level: 3, name: 'Standard', hint: 'All equations with their assumptions, the important notes and details, figures in short.' },
+  { level: 4, name: 'Detailed', hint: 'Nearly everything, worded more tightly than Complete.' },
+  { level: 5, name: 'Complete', hint: 'Every definition, equation, assumption, note and detail, with figures fully explained.' },
+];
+export const MAX_DETAIL = 5;
+export const detailLevel = (n: number) => DETAIL_LEVELS[Math.min(MAX_DETAIL, Math.max(1, Math.round(n))) - 1]!;
 
 const BLOCK_SCHEMA = {
   type: 'object',
@@ -77,10 +96,35 @@ export const SUMMARY_SYSTEM = `You turn a section of a student's zyBooks textboo
 
 The book material is the only source you may use. Every concept, equation, definition, assumption, value and method you write must come from it, in the book's own notation and terminology. Don't add anything the book doesn't say, even if you know it to be true.`;
 
-export function summaryInstructions(label: string, title: string): string {
-  return `Write study notes for section ${label} (${title}).
+/** What to include at each detail level (5 is the complete notes). */
+function scopeFor(detail: number): string {
+  switch (detail) {
+    case 1:
+      return `Detail level: ESSENTIALS. The student must be able to read this section's notes in under 5 minutes, so keep them to about 500 to 800 words, equations included. Cover only:
+- The main concepts of the section, each in a sentence or two.
+- The main equations (the ones the section is built around or that its problems use), each with its symbols in a short line and only the assumptions that decide whether it can be used.
+- At most a couple of notes, and only if missing them would cause wrong answers.
+Leave out worked examples, minor equations and special cases, detailed figure explanations (one sentence at most, only when a figure carries a main idea), tables (unless a short one is essential), and fine detail.
 
-The notes replace re-reading the section, so nothing important may be lost. Shorter wording is good; dropped content is not. Keep:
+`;
+    case 2:
+      return `Detail level: BRIEF. About 800 to 1,400 words. Cover the main concepts and definitions, every main equation with its symbols and key assumptions and conditions, and the most important notes and pitfalls. Explain essential figures in a sentence or two. Skip minor special cases, tables of values (unless short and essential) and worked examples (at most a one-line method for the key one).
+
+`;
+    case 3:
+      return `Detail level: STANDARD. About 1,400 to 2,500 words. Cover every definition and every equation with its symbols, assumptions, conditions and special cases; the notes and details that change how a concept or equation is used; each figure briefly in words; essential tables; and the method of each worked example in two or three lines. Drop repetition and minor asides.
+
+`;
+    case 4:
+      return `Detail level: DETAILED. Keep nearly everything below, but word it tightly and merge closely related points. Only drop asides that add nothing to understanding or problem solving.
+
+${COMPLETE}`;
+    default:
+      return COMPLETE;
+  }
+}
+
+const COMPLETE = `The notes replace re-reading the section, so nothing important may be lost. Shorter wording is good; dropped content is not. Keep:
 - Every definition and term, with every qualification the book adds.
 - Every equation, with what each symbol means (and its units when the book gives them), what the equation says in words, and how and when it is used.
 - Every assumption, condition, restriction and limit of validity, special case and simplified form, sign convention and unit convention. Attach them to the equation or definition they belong to.
@@ -89,7 +133,17 @@ The notes replace re-reading the section, so nothing important may be lost. Shor
 - Insights from the activities' explanations and the animations' descriptions that clarify a concept (as statements, not as questions).
 - Each worked example's method: what is given, which equations and assumptions are used, and the steps, briefly.
 
-Figures and animations: the student will not see any pictures, so explain in words everything a figure, chart or animation shows that matters (shapes, directions, trends, which quantity changes how, labels, regions, what is measured where). Use a figure block, titled with the book's label (e.g. "Figure 8.5.2: Pressure distribution"). Reproduce tables of values as table blocks with the book's numbers and units.
+`;
+
+const FIGURES_FULL = `Figures and animations: the student will not see any pictures, so explain in words everything a figure, chart or animation shows that matters (shapes, directions, trends, which quantity changes how, labels, regions, what is measured where). Use a figure block, titled with the book's label (e.g. "Figure 8.5.2: Pressure distribution"). Reproduce tables of values as table blocks with the book's numbers and units.`;
+
+const FIGURES_SHORT = `Figures and animations: the student will not see any pictures. Include a figure only as far as the detail level above allows, and then explain what it shows in words, in a figure block titled with the book's label. Never refer to a figure as if the student could see it. Include tables only as the detail level allows, as table blocks with the book's numbers and units.`;
+
+export function summaryInstructions(label: string, title: string, detail = MAX_DETAIL): string {
+  const level = detailLevel(detail).level;
+  return `Write study notes for section ${label} (${title}).
+
+${scopeFor(level)}${level >= 4 ? FIGURES_FULL : FIGURES_SHORT}
 
 Make it digestible: follow the book's order, break it into short headed parts, use short paragraphs and lists, and bold the key terms with <b>…</b>. Don't repeat the same fact in several places. Leave out zyBooks navigation, activity questions themselves, and videos.
 
@@ -109,6 +163,7 @@ Text fields: inline math as \\( ... \\); only <b>, <i>, <sub> and <sup> HTML; no
 
 export interface SummaryRequest {
   section: Section;
+  detail: number;
   settings: AiSettings;
   provider: AiProvider;
   onProgress: (message: string) => void;
@@ -124,15 +179,16 @@ export interface SummaryResult {
 export async function summarizeSection(req: SummaryRequest): Promise<SummaryResult> {
   const { section, settings, provider, onProgress, signal } = req;
   const label = sectionLabel(section);
+  const detail = detailLevel(req.detail).level;
   const ctx = await buildBookContext([section], null);
   const sendImages = settings.sendImages && (modelInfo(settings, settings.generatorModel)?.vision ?? false);
   const prefix = await bookContent(ctx, sendImages, onProgress, signal);
   if (signal?.aborted) throw new AiError('cancelled', 'Cancelled.');
-  onProgress(`Summarizing ${label} ${section.title} (about ${Math.round(estimateTokens(ctx.text) / 1000)}k tokens of book material)…`);
+  onProgress(`Summarizing ${label} ${section.title} at ${detailLevel(detail).name} detail (about ${Math.round(estimateTokens(ctx.text) / 1000)}k tokens of book material)…`);
   const res = await provider.requestJson({
     model: settings.generatorModel,
     system: SUMMARY_SYSTEM,
-    content: [...prefix, { type: 'text', text: summaryInstructions(label, section.title) }],
+    content: [...prefix, { type: 'text', text: summaryInstructions(label, section.title, detail) }],
     schema: SUMMARY_SCHEMA,
     maxTokens: 32_000,
     effort: 'high',
@@ -141,7 +197,7 @@ export async function summarizeSection(req: SummaryRequest): Promise<SummaryResu
   const summary = cleanSummary(res.data, label, section.title);
   if (!summary.blocks.length) throw new AiError('bad_output', `The AI returned an empty summary for ${label}. Try again.`);
   return {
-    stored: { book: section.book, summary, createdAt: new Date().toISOString(), model: res.model },
+    stored: { book: section.book, summary, createdAt: new Date().toISOString(), model: res.model, detail },
     usage: res.usage,
     cost: costOf(res.usage, modelInfo(settings, settings.generatorModel)),
   };
@@ -191,11 +247,19 @@ function update(book: string, fn: (all: Record<string, StoredSummary>) => void):
   return next;
 }
 
+/** Storage key of a section's summary at a detail level (complete notes keep the plain label, as before levels existed). */
+export const summaryKey = (section: string, detail: number) => (detail >= MAX_DETAIL ? section : `${section}@${detail}`);
+
 export const saveSummary = (s: StoredSummary) =>
   update(s.book, (all) => {
-    all[s.summary.section] = s;
+    all[summaryKey(s.summary.section, s.detail ?? MAX_DETAIL)] = s;
   });
-export const deleteSummary = (book: string, section: string) =>
-  update(book, (all) => {
-    delete all[section];
-  });
+
+const DETAIL_KEY = 'summary:detail';
+
+export async function loadDetailPreference(): Promise<number> {
+  const got = await chrome.storage.local.get(DETAIL_KEY);
+  return detailLevel(Number(got[DETAIL_KEY] ?? MAX_DETAIL) || MAX_DETAIL).level;
+}
+
+export const saveDetailPreference = (detail: number) => chrome.storage.local.set({ [DETAIL_KEY]: detail });

@@ -103,6 +103,13 @@ pictures; tables of values are reproduced. Each section is one request, run in b
 saved, so opening the same sections again is instant; **Regenerate** redoes one section (or all).
 **Download PDF** (print dialog) and **Download HTML** save the notes as one document.
 
+The **Detail** slider picks how thorough the notes are, from *Essentials* (the main concepts and
+equations with the assumptions that decide when they apply; each section reads in under 5
+minutes) through *Brief*, *Standard* and *Detailed* to *Complete* (everything above). Each level is
+saved separately, so switching back to one you already made is instant; moving the slider never
+starts generating by itself, it offers a **Summarize N sections** button for the ones not made
+yet. Each section shows its estimated reading time.
+
 With the Claude API (and "Send figure images" on in AI settings) the model also sees the figure images; Claude
 Code works from the book's figure captions and descriptions.
 

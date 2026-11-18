@@ -286,3 +286,7 @@ label.check input { margin-top: 3px; accent-color: var(--accent); }
 
 .sm-wrap { background: var(--surface-2); border-radius: var(--radius); padding: 16px; margin-top: 12px; }
 .sm-wrap .sm-doc { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
+.sm-detail { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; max-width: 520px; }
+.sm-detail input[type='range'] { width: 100%; accent-color: var(--accent); margin: 4px 0 0; }
+.sm-ticks { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); }
+.cs-toolbar [hidden] { display: none; }

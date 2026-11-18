@@ -1,13 +1,27 @@
-// Shows study-note summaries of the ticked sections as one document, generating
-// (one request per section, in order) any that aren't saved yet. The document can
-// be downloaded as a PDF (print dialog) or a self-contained HTML file.
+// Shows study-note summaries of the ticked sections as one document, at the detail
+// level chosen with a slider, generating (one request per section) any that aren't
+// saved at that level yet. Each level is saved separately. The document can be
+// downloaded as a PDF (print dialog) or a self-contained HTML file.
 
 import katex from 'katex';
 import docCss from './summary.css?inline';
 import { AiError } from '../ai/provider';
 import { mapLimited } from '../ai/parallel';
 import { createProvider, loadSettings, modelInfo } from '../ai/settings';
-import { loadSummaries, saveSummary, summarizeSection, type SectionSummary, type StoredSummary, type SummaryBlock } from '../ai/summary';
+import {
+  DETAIL_LEVELS,
+  detailLevel,
+  loadDetailPreference,
+  loadSummaries,
+  MAX_DETAIL,
+  saveDetailPreference,
+  saveSummary,
+  summarizeSection,
+  summaryKey,
+  type SectionSummary,
+  type StoredSummary,
+  type SummaryBlock,
+} from '../ai/summary';
 import type { Section } from '../core/model';
 import { sectionLabel } from '../core/model';
 import { normalizeLatex } from '../core/zymarkup';
@@ -112,27 +126,48 @@ const fileBase = (title: string) =>
     .replace(/\s+/g, '-')
     .slice(0, 60) || 'summary';
 
-/** Renders the summaries of `sections`, generating the ones that aren't saved yet. */
+/** Rough reading time of a rendered summary, in minutes (technical text: about 180 words a minute). */
+function readingMinutes(el: HTMLElement): number {
+  const words = (el.innerText || el.textContent || '').split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 180));
+}
+
+type SlotState = 'missing' | 'waiting' | 'working' | 'error';
+
+/** Renders the summaries of `sections` at the chosen detail level, generating the ones that aren't saved yet. */
 export async function runSummaries(panel: HTMLElement, sections: Section[]) {
   injectCss();
   const labels = sections.map(sectionLabel);
   const title = `Study notes: ${labels.join(', ')}`;
+  let detail = await loadDetailPreference();
 
   const steps = h('ol', { class: 'zy-gen__steps' });
   const status = h('div');
   const cancelBtn = h('button', { type: 'button', class: 'secondary' }, 'Cancel') as HTMLButtonElement;
   const pdfBtn = h('button', { type: 'button' }, 'Download PDF') as HTMLButtonElement;
   const htmlBtn = h('button', { type: 'button', class: 'secondary' }, 'Download HTML') as HTMLButtonElement;
+  const missingBtn = h('button', { type: 'button' }, 'Summarize') as HTMLButtonElement;
   const regenAllBtn = h('button', { type: 'button', class: 'secondary' }, 'Regenerate all') as HTMLButtonElement;
-  const toolbar = h('div', { class: 'cs-toolbar' }, pdfBtn, htmlBtn, regenAllBtn);
+  const toolbar = h('div', { class: 'cs-toolbar' }, missingBtn, pdfBtn, htmlBtn, regenAllBtn);
+
+  const slider = h('input', { type: 'range', min: '1', max: String(MAX_DETAIL), step: '1', 'aria-label': 'Summary detail' }) as HTMLInputElement;
+  slider.value = String(detail);
+  const levelName = h('strong');
+  const levelHint = h('span', { class: 'zy-muted' });
+  const showLevelText = (n: number) => {
+    const l = detailLevel(n);
+    levelName.textContent = `${l.name} (${l.level} of ${MAX_DETAIL})`;
+    levelHint.textContent = l.hint;
+    slider.setAttribute('aria-valuetext', l.name);
+  };
+  showLevelText(detail);
+  const ticks = h('div', { class: 'sm-ticks', 'aria-hidden': 'true' }, ...DETAIL_LEVELS.map((l) => h('span', {}, l.name)));
+  const detailControl = h('div', { class: 'sm-detail' }, h('div', {}, 'Detail: ', levelName), slider, ticks, levelHint);
 
   const doc = h('article', { class: 'sm-doc' });
+  const docSub = h('p', { class: 'sm-sub' });
   const toc = h('ol');
-  doc.append(
-    h('h1', {}, title),
-    h('p', { class: 'sm-sub' }, 'Study notes from your zyBooks sections. Figures are described in words.'),
-    labels.length > 1 ? h('nav', { class: 'sm-toc' }, h('strong', {}, 'Contents'), toc) : '',
-  );
+  doc.append(h('h1', {}, title), docSub, labels.length > 1 ? h('nav', { class: 'sm-toc' }, h('strong', {}, 'Contents'), toc) : '');
   const slots = new Map<string, HTMLElement>();
   for (const s of sections) {
     const label = sectionLabel(s);
@@ -152,7 +187,8 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
       'section',
       { class: 'zy-gen cs-panel' },
       h('h3', {}, `Summaries: ${labels.join(', ')}`),
-      h('p', { class: 'hint' }, 'Complete study notes for each section: every definition, equation, assumption and note, with figures explained in words. Written by the AI model chosen in AI settings, one section at a time, and saved so they open instantly next time. Download PDF opens the print dialog: choose “Save as PDF”.'),
+      h('p', { class: 'hint' }, 'Study notes for each section, with figures explained in words. Written by the AI model chosen in AI settings and saved per detail level, so switching back to a level you already made is instant. Download PDF opens the print dialog: choose “Save as PDF”.'),
+      detailControl,
       steps,
       status,
       toolbar,
@@ -160,20 +196,50 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
     h('div', { class: 'sm-wrap' }, doc),
   );
 
-  const fill = (section: Section, stored: StoredSummary | null, state: 'pending' | 'working' | 'error' = 'pending', error = '') => {
+  const saved = async (section: Section, level = detail): Promise<StoredSummary | null> =>
+    (await loadSummaries(section.book))[summaryKey(sectionLabel(section), level)] ?? null;
+
+  const fill = (section: Section, stored: StoredSummary | null, state: SlotState = 'missing', error = '') => {
     const label = sectionLabel(section);
     const slot = slots.get(label)!;
     const heading = h('h2', {}, h('span', { class: 'sm-num' }, label), stored?.summary.title ?? section.title);
     if (!stored) {
-      const text = state === 'working' ? 'Summarizing…' : state === 'error' ? `Couldn’t summarize this section: ${error}` : 'Waiting…';
+      const text = {
+        missing: `Not summarized at ${detailLevel(detail).name} detail yet.`,
+        waiting: 'Waiting…',
+        working: 'Summarizing…',
+        error: `Couldn’t summarize this section: ${error}`,
+      }[state];
       slot.replaceChildren(heading, h('p', { class: state === 'error' ? 'sm-error' : 'sm-pending' }, text));
       return;
     }
     const redo = h('button', { type: 'button' }, 'Regenerate') as HTMLButtonElement;
     redo.addEventListener('click', () => void generate([section]));
-    const meta = h('div', { class: 'sm-meta' }, `${new Date(stored.createdAt).toLocaleDateString()} · ${stored.model}`, redo);
-    slot.replaceChildren(heading, meta, ...summaryBody(stored.summary));
+    const readTime = h('span');
+    const meta = h('div', { class: 'sm-meta' }, `${detailLevel(stored.detail ?? MAX_DETAIL).name} · ${new Date(stored.createdAt).toLocaleDateString()} · ${stored.model} · `, readTime, redo);
+    const body = h('div', {}, ...summaryBody(stored.summary));
+    slot.replaceChildren(heading, meta, body);
     typeset(slot);
+    readTime.textContent = `about ${readingMinutes(body)} min read`;
+  };
+
+  /** Sections without a saved summary at the current level. */
+  let missing: Section[] = [];
+  const updateMissing = () => {
+    missingBtn.hidden = running || missing.length === 0;
+    missingBtn.textContent = `Summarize ${missing.length} section${missing.length === 1 ? '' : 's'} at ${detailLevel(detail).name} detail`;
+  };
+
+  /** Shows what's saved at the current level. */
+  const showLevel = async () => {
+    docSub.textContent = `${detailLevel(detail).name} study notes from your zyBooks sections. Figures are described in words.`;
+    missing = [];
+    for (const s of sections) {
+      const stored = await saved(s);
+      fill(s, stored);
+      if (!stored) missing.push(s);
+    }
+    updateMissing();
   };
 
   let running = false;
@@ -190,9 +256,12 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
       status.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `${errorMessage(e)} (AI settings are at the bottom of the sidebar.)`));
       return;
     }
+    const level = detail;
     running = true;
     controller = new AbortController();
+    slider.disabled = true;
     for (const b of [pdfBtn, htmlBtn, regenAllBtn]) b.disabled = true;
+    updateMissing();
     toolbar.append(cancelBtn);
     steps.replaceChildren();
     status.replaceChildren();
@@ -202,6 +271,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
     };
     if (settings.provider === 'claude-code') step('Using Claude Code through the Pluset helper. Each section can take a few minutes.');
     if (settings.parallel > 1 && todo.length > 1) step(`Writing up to ${Math.min(settings.parallel, todo.length)} sections at a time.`);
+    for (const section of todo) if (todo.length > 1) fill(section, null, 'waiting');
 
     let done = 0;
     let failed = 0;
@@ -213,7 +283,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
       if (signal.aborted) return;
       fill(section, null, 'working');
       try {
-        const res = await summarizeSection({ section, settings, provider, onProgress: step, signal });
+        const res = await summarizeSection({ section, detail: level, settings, provider, onProgress: step, signal });
         await saveSummary(res.stored);
         fill(section, res.stored);
         done++;
@@ -221,25 +291,18 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
         tokensOut += res.usage.outputTokens;
         cost = cost === null || res.cost === null ? null : cost + res.cost;
       } catch (e) {
-        const saved = (await loadSummaries(section.book))[sectionLabel(section)] ?? null;
+        const previous = await saved(section, level);
         if (e instanceof AiError && e.kind === 'cancelled') {
-          fill(section, saved);
+          fill(section, previous);
           return;
         }
         failed++;
-        if (saved) fill(section, saved);
+        if (previous) fill(section, previous);
         else fill(section, null, 'error', errorMessage(e));
         step(`${sectionLabel(section)} failed: ${errorMessage(e)}`);
       }
     });
-    const cancelled = controller.signal.aborted;
-    // Sections still waiting after a cancel go back to their saved version, if any.
-    if (cancelled) {
-      for (const section of todo) {
-        const slot = slots.get(sectionLabel(section))!;
-        if (slot.querySelector('.sm-pending')) fill(section, (await loadSummaries(section.book))[sectionLabel(section)] ?? null);
-      }
-    }
+    const cancelled = signal.aborted;
     for (const li of steps.querySelectorAll('li[data-active]')) li.removeAttribute('data-active');
     const usage = settings.provider === 'claude-code' ? 'counted toward your Claude plan’s usage' : cost === null ? '' : `about $${cost.toFixed(2)}`;
     status.replaceChildren(
@@ -252,9 +315,21 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
     );
     cancelBtn.remove();
     for (const b of [pdfBtn, htmlBtn, regenAllBtn]) b.disabled = false;
+    slider.disabled = false;
     running = false;
+    await showLevel(); // restores sections that were cancelled or still waiting
   };
 
+  slider.addEventListener('input', () => showLevelText(Number(slider.value)));
+  slider.addEventListener('change', async () => {
+    detail = detailLevel(Number(slider.value)).level;
+    showLevelText(detail);
+    steps.replaceChildren();
+    status.replaceChildren();
+    await saveDetailPreference(detail);
+    await showLevel();
+  });
+  missingBtn.addEventListener('click', () => void generate(missing));
   regenAllBtn.addEventListener('click', () => void generate(sections));
 
   const exportHtml = async () => {
@@ -283,17 +358,11 @@ html, body { margin: 0; background: #fff; }
       btn.disabled = false;
     }
   };
-  htmlBtn.addEventListener('click', () => void busy(htmlBtn, async () => downloadFile(`${fileBase(title)}.html`, new Blob([await exportHtml()], { type: 'text/html' }))));
+  const fileName = () => `${fileBase(`${title} ${detailLevel(detail).name}`)}.html`;
+  htmlBtn.addEventListener('click', () => void busy(htmlBtn, async () => downloadFile(fileName(), new Blob([await exportHtml()], { type: 'text/html' }))));
   pdfBtn.addEventListener('click', () => void busy(pdfBtn, async () => printPdf(await exportHtml())));
 
-  // Show what's saved, then generate the rest.
-  const missing: Section[] = [];
-  const savedByBook = new Map<string, Record<string, StoredSummary>>();
-  for (const s of sections) {
-    if (!savedByBook.has(s.book)) savedByBook.set(s.book, await loadSummaries(s.book));
-    const saved = savedByBook.get(s.book)![sectionLabel(s)] ?? null;
-    fill(s, saved);
-    if (!saved) missing.push(s);
-  }
+  // Show what's saved at the remembered level, then write the rest.
+  await showLevel();
   await generate(missing);
 }
