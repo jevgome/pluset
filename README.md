@@ -111,8 +111,10 @@ saved separately, so switching back to one you already made is instant; moving t
 starts generating by itself, it offers a **Summarize N sections** button for the ones not made
 yet. Each section shows its estimated reading time.
 
-With the Claude API (and "Send figure images" on in AI settings) the model also sees the figure images; Claude
-Code works from the book's figure captions and descriptions.
+With the Claude API (and "Send figure images" on in AI settings) the model sees the figure images
+when choosing and explaining them; Claude Code picks them from the book's captions and descriptions.
+Downloads embed the images, so the files work offline. Summaries made before figures were added
+show figures as text only until you regenerate them.
 
 ## Cheat sheets
 
