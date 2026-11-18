@@ -1,3 +1,4 @@
+import { registerAskService } from './ask/service';
 import { registerExplainService } from './explain/service';
 
 // Clicking the toolbar icon opens the app in a new tab.
@@ -7,3 +8,6 @@ chrome.action.onClicked.addListener(() => {
 
 // Questions and explanations for the popup on zyBooks pages (src/content/explain.ts).
 registerExplainService();
+
+// "Ask about a selection" on zyBooks pages and in the app (src/ask/).
+registerAskService();

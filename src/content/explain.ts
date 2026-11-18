@@ -5,11 +5,13 @@
 // (service worker + offscreen Python). Nothing is typed into or submitted on the page.
 //
 // Built separately as one classic script (vite.content.config.ts): content scripts
-// can't load ES module chunks, so this file imports only types and katex.
+// can't load ES module chunks, so this file imports only types, katex and the
+// small page-side modules under src/ask/.
 
-import katex from 'katex';
 import type { ExplainItem } from '../explain/items';
 import type { ChallengeRef, ExplainRequest, ItemsResponse, SectionRef, SolveResponse, SolvedLevel } from '../explain/messages';
+import { MATH_CONTAINERS, mathSource, mathText } from '../ask/dom';
+import { startAsk } from '../ask/overlay';
 
 // ---------- page helpers ----------
 
@@ -58,22 +60,6 @@ function challengeFor(el: HTMLElement, index: number, challenges: ChallengeRef[]
   const info = activityInfo(el);
   if (info.kind === 'participation') return null;
   return challenges.find((c) => (info.number ? c.number === info.number : c.activityIndex === index)) ?? null;
-}
-
-const MATH_CONTAINERS = 'mjx-container, .MathJax, .MathJax_Display, .MathJax_SVG, .MathJax_CHTML, .katex, math';
-
-/** One readable form of a rendered formula: its TeX source if the page kept it, else its MathML leaves. */
-function mathSource(el: Element): string {
-  const tex =
-    el.querySelector('annotation[encoding*="tex" i]')?.textContent ??
-    (el.nextElementSibling?.matches('script[type^="math/tex"]') ? el.nextElementSibling.textContent : null);
-  if (tex) return tex;
-  const math = el.matches('math') ? el : el.querySelector('math');
-  if (math) {
-    const leaves = [...math.querySelectorAll('mi, mn, mo, mtext, ms')].map((l) => l.textContent ?? '');
-    if (leaves.length) return leaves.join(' ');
-  }
-  return el.getAttribute('aria-label') ?? el.textContent ?? '';
 }
 
 /**
@@ -126,24 +112,6 @@ function questionElements(activity: HTMLElement): HTMLElement[] {
 }
 
 // ---------- rendering ----------
-
-/** Text with \( \) and \[ \] math, rendered as native MathML (no fonts or stylesheet needed). */
-function mathText(text: string): DocumentFragment {
-  const frag = document.createDocumentFragment();
-  const re = /\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$/g;
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index! > last) frag.append(text.slice(last, m.index));
-    const display = m[1] === undefined;
-    const span = document.createElement('span');
-    span.className = display ? 'math math--display' : 'math';
-    span.innerHTML = katex.renderToString((m[1] ?? m[2] ?? m[3])!, { output: 'mathml', throwOnError: false, displayMode: display });
-    frag.append(span);
-    last = m.index! + m[0].length;
-  }
-  frag.append(text.slice(last));
-  return frag;
-}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -375,4 +343,6 @@ function start() {
 if (!(window as unknown as { plusetAnswers?: boolean }).plusetAnswers) {
   (window as unknown as { plusetAnswers?: boolean }).plusetAnswers = true;
   start();
+  // "Ask about a selection" works on every zyBooks page, not just sections.
+  if (window === window.top) startAsk({ shortcut: 'Alt+Shift+A' });
 }

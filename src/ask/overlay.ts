@@ -1,0 +1,322 @@
+// "Ask about a selection": a small Ask button (and a keyboard shortcut) that lets the
+// student drag a box around any part of the page, then ask a question about it. The
+// service worker screenshots the box and asks the AI; the text and formulas inside the
+// box are read from the page too (the only input for text-only models). Used on
+// zyBooks pages (content script) and in the app; lives in a shadow root so neither
+// page's styles or handlers interfere.
+
+import { readRegion, renderAnswer, type Box } from './dom';
+import type { AskCapture, AskMessage, AskQuestion, AskResponse, AskTurn, CaptureResponse } from './messages';
+
+const HOST_CLASS = 'pluset-ask';
+const IGNORE = `.${HOST_CLASS}, .pluset-answer`;
+
+const CSS = `
+:host { all: initial; }
+* { box-sizing: border-box; }
+.launch { position: fixed; right: 18px; bottom: 18px; z-index: 2147483000; display: flex; align-items: center; gap: 6px;
+  font: 600 13px/1 system-ui, sans-serif; padding: 9px 13px; border-radius: 999px; border: 1px solid #3b5bdb;
+  background: #3b5bdb; color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.launch:hover { background: #364fc7; }
+.launch kbd { font: 500 11px/1 system-ui, sans-serif; opacity: .8; }
+.layer { position: fixed; inset: 0; z-index: 2147483600; cursor: crosshair; background: rgba(0,0,0,.25); }
+.layer.dragging { background: transparent; }
+.box { position: fixed; border: 2px solid #4dabf7; box-shadow: 0 0 0 99999px rgba(0,0,0,.35); pointer-events: none; }
+.tip { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483601; pointer-events: none;
+  font: 600 13px/1.3 system-ui, sans-serif; color: #fff; background: rgba(20,20,25,.9); padding: 8px 12px; border-radius: 8px; }
+.pop { position: fixed; z-index: 2147483500; width: min(460px, calc(100vw - 24px)); max-height: min(78vh, 720px);
+  display: flex; flex-direction: column; font: 14px/1.5 system-ui, sans-serif; color: #1a1b1e; background: #fff;
+  border: 1px solid #ced4da; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+.head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #e9ecef; cursor: move; user-select: none; }
+.head strong { flex: 1; font-size: 13px; }
+.icon { font: 600 16px/1 system-ui, sans-serif; border: none; background: none; color: #868e96; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+.icon:hover { background: #f1f3f5; color: #1a1b1e; }
+.body { overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.shot { max-width: 100%; max-height: 140px; object-fit: contain; align-self: flex-start; border: 1px solid #dee2e6; border-radius: 4px; }
+.muted { color: #868e96; font-size: 12px; }
+details summary { cursor: pointer; font-size: 12px; color: #495057; }
+details pre { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; background: #f8f9fa; padding: 6px 8px; border-radius: 4px; max-height: 160px; overflow: auto; margin: 4px 0 0; }
+.q { font-weight: 600; background: #edf2ff; border-radius: 8px; padding: 6px 9px; white-space: pre-wrap; }
+.a p { margin: 0 0 .5em; } .a p:last-child { margin-bottom: 0; }
+.a ul, .a ol { margin: .2em 0 .5em; padding-left: 1.3em; }
+.math { font-size: 1.12em; }
+.math--display { display: block; margin: 6px 0; overflow-x: auto; }
+.icon svg { display: block; }
+.error { color: #c92a2a; font-size: 13px; white-space: pre-wrap; }
+.thinking::after { content: ' …'; }
+.foot { border-top: 1px solid #e9ecef; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+textarea { font: 14px/1.4 system-ui, sans-serif; width: 100%; min-height: 54px; max-height: 160px; resize: vertical; padding: 6px 8px;
+  border: 1px solid #ced4da; border-radius: 6px; color: inherit; background: inherit; }
+textarea:focus { outline: 2px solid #4dabf7; outline-offset: 0; }
+.actions { display: flex; gap: 8px; align-items: center; }
+.actions .muted { flex: 1; }
+.btn { font: 600 13px/1 system-ui, sans-serif; padding: 7px 12px; border-radius: 6px; border: 1px solid #3b5bdb; background: #3b5bdb; color: #fff; cursor: pointer; }
+.btn.secondary { background: transparent; color: #3b5bdb; }
+.btn:disabled { opacity: .55; cursor: default; }
+@media (prefers-color-scheme: dark) {
+  .pop { background: #1f1f22; color: #e9ecef; border-color: #3a3a40; }
+  .head, .foot { border-color: #333; }
+  .icon:hover { background: #2c2c31; color: #fff; }
+  .q { background: #263159; }
+  details summary { color: #adb5bd; }
+  details pre { background: #2a2a2f; }
+  textarea { border-color: #444; }
+  .btn.secondary { color: #91a7ff; border-color: #91a7ff; }
+}
+`;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...children: (Node | string | null)[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const c of children) if (c !== null) e.append(c);
+  return e;
+}
+
+/** A crosshair-in-a-box "select" icon (an SVG, since symbol glyphs aren't in every font). */
+function selectIcon(size = 14): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ['M4 8V4h4', 'M16 4h4v4', 'M20 16v4h-4', 'M8 20H4v-4', 'M12 9v6', 'M9 12h6']) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Waits until the page has repainted without our selection layer (rAF can stall in background tabs, so also a timeout). */
+const frames = () =>
+  Promise.race([
+    new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))),
+    new Promise<void>((r) => setTimeout(r, 150)),
+  ]);
+
+async function send<T>(msg: AskMessage): Promise<T> {
+  try {
+    return (await chrome.runtime.sendMessage(msg)) as T;
+  } catch (e) {
+    throw new Error(`${errorText(e)}\nIf you just reloaded the extension, reload this page.`);
+  }
+}
+
+export interface AskOptions {
+  /** Shortcut label shown on the button, e.g. "Alt+Shift+A". */
+  shortcut?: string;
+  /** For extension pages: this page's tab ID, to ignore shortcut broadcasts meant for other tabs. */
+  tabId?: () => Promise<number | undefined>;
+}
+
+export function startAsk(opts: AskOptions = {}): void {
+  if (document.querySelector(`.${HOST_CLASS}`)) return;
+  const host = document.createElement('div');
+  host.className = HOST_CLASS;
+  // Keep the page's own handlers (zyBooks keyboard shortcuts, click handlers) out of our UI.
+  for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'keydown', 'keyup', 'keypress', 'wheel']) {
+    host.addEventListener(type, (e) => e.stopPropagation());
+  }
+  const root = host.attachShadow({ mode: 'open' });
+  root.append(el('style', '', CSS));
+  document.documentElement.append(host);
+
+  const launch = el('button', 'launch', selectIcon(), 'Ask', opts.shortcut ? el('kbd', '', opts.shortcut) : null);
+  launch.type = 'button';
+  launch.title = 'Select part of the page and ask a question about it';
+  launch.addEventListener('click', () => void select());
+  root.append(launch);
+
+  let popup: HTMLElement | null = null;
+  let selecting = false;
+
+  /** Lets the student drag a box; resolves with it (viewport coordinates), or null if cancelled. */
+  function dragBox(): Promise<Box | null> {
+    return new Promise((resolve) => {
+      const layer = el('div', 'layer');
+      const tip = el('div', 'tip', 'Drag a box around what you have a question about · Esc to cancel');
+      const box = el('div', 'box');
+      let start: { x: number; y: number } | null = null;
+      let current: Box | null = null;
+      const finish = (b: Box | null) => {
+        layer.remove();
+        tip.remove();
+        window.removeEventListener('keydown', onKey, true);
+        resolve(b);
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        finish(null);
+      };
+      layer.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        layer.setPointerCapture(e.pointerId);
+        start = { x: e.clientX, y: e.clientY };
+        layer.classList.add('dragging');
+        layer.append(box);
+      });
+      layer.addEventListener('pointermove', (e) => {
+        if (!start) return;
+        current = {
+          left: Math.min(start.x, e.clientX),
+          top: Math.min(start.y, e.clientY),
+          width: Math.abs(e.clientX - start.x),
+          height: Math.abs(e.clientY - start.y),
+        };
+        Object.assign(box.style, { left: `${current.left}px`, top: `${current.top}px`, width: `${current.width}px`, height: `${current.height}px` });
+      });
+      layer.addEventListener('pointerup', () => finish(current && current.width > 8 && current.height > 8 ? current : null));
+      window.addEventListener('keydown', onKey, true);
+      root.append(layer, tip);
+    });
+  }
+
+  async function select() {
+    if (selecting) return;
+    selecting = true;
+    popup?.remove();
+    popup = null;
+    launch.hidden = true;
+    try {
+      const box = await dragBox();
+      if (!box) return;
+      await frames(); // let the selection layer disappear before the screenshot
+      const region = readRegion(box, IGNORE);
+      const capture: AskCapture = { type: 'pluset:ask:capture', box, viewportWidth: window.innerWidth };
+      const shot = await Promise.race([
+        send<CaptureResponse>(capture).catch((e): CaptureResponse => ({ ok: false, error: errorText(e) })),
+        new Promise<CaptureResponse>((r) => setTimeout(() => r({ ok: false, error: 'the screenshot took too long' }), 5000)),
+      ]);
+      openPopup(box, shot.ok ? shot.image : null, region, shot.ok ? null : shot.error);
+    } finally {
+      launch.hidden = false;
+      selecting = false;
+    }
+  }
+
+  function openPopup(box: Box, image: string | null, region: ReturnType<typeof readRegion>, shotError: string | null) {
+    const history: AskTurn[] = [];
+    const close = el('button', 'icon', '×');
+    close.title = 'Close';
+    const reselect = el('button', 'icon', selectIcon(16));
+    reselect.title = 'Select something else';
+    const head = el('div', 'head', el('strong', '', 'Ask about this'), reselect, close);
+    const thread = el('div', '');
+    thread.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+    const body = el(
+      'div',
+      'body',
+      image ? Object.assign(el('img', 'shot'), { src: image, alt: 'Your selection' }) : el('div', 'muted', `No screenshot (${shotError ?? 'unavailable'}). Using the text inside your selection.`),
+      region.text ? el('details', '', el('summary', '', 'Text read from your selection'), el('pre', '', region.text)) : null,
+      thread,
+    );
+    const input = el('textarea');
+    input.placeholder = 'What would you like explained?';
+    const askBtn = el('button', 'btn', 'Ask');
+    const hint = el('span', 'muted', 'Enter to ask · Shift+Enter for a new line');
+    const foot = el('div', 'foot', input, el('div', 'actions', hint, askBtn));
+    const pop = el('div', 'pop', head, body, foot);
+    root.append(pop);
+    popup = pop;
+
+    // Next to the selection: to its right, else below, else above; kept on screen.
+    const w = pop.offsetWidth;
+    const h = Math.min(pop.offsetHeight || 360, window.innerHeight - 24);
+    let left = box.left + box.width + 12;
+    let top = box.top;
+    if (left + w > window.innerWidth - 12) {
+      left = Math.min(box.left, window.innerWidth - w - 12);
+      top = box.top + box.height + 12;
+      if (top + Math.max(h, 320) > window.innerHeight - 12) top = box.top - Math.max(h, 320) - 12;
+    }
+    pop.style.left = `${Math.max(12, left)}px`;
+    pop.style.top = `${Math.max(12, Math.min(top, window.innerHeight - Math.max(h, 320) - 12))}px`;
+
+    // Drag by the header.
+    head.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      const r = pop.getBoundingClientRect();
+      const dx = e.clientX - r.left;
+      const dy = e.clientY - r.top;
+      head.setPointerCapture(e.pointerId);
+      const move = (m: PointerEvent) => {
+        pop.style.left = `${Math.max(0, Math.min(window.innerWidth - 60, m.clientX - dx))}px`;
+        pop.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, m.clientY - dy))}px`;
+      };
+      head.addEventListener('pointermove', move);
+      head.addEventListener('pointerup', () => head.removeEventListener('pointermove', move), { once: true });
+    });
+
+    close.addEventListener('click', () => {
+      pop.remove();
+      if (popup === pop) popup = null;
+    });
+    reselect.addEventListener('click', () => void select());
+
+    let busy = false;
+    const ask = async () => {
+      const question = input.value.trim();
+      if (!question || busy) return;
+      busy = true;
+      askBtn.disabled = true;
+      input.value = '';
+      const answerEl = el('div', 'a muted thinking', 'Thinking');
+      thread.append(el('div', 'q', question), answerEl);
+      answerEl.scrollIntoView({ block: 'nearest' });
+      const msg: AskQuestion = {
+        type: 'pluset:ask:question',
+        question,
+        history: [...history],
+        image,
+        text: region.text,
+        context: region.context,
+        images: region.images,
+        page: { title: document.title, url: location.href },
+      };
+      let res: AskResponse;
+      try {
+        res = await send<AskResponse>(msg);
+        if (!res) res = { ok: false, error: 'No answer came back.' };
+      } catch (e) {
+        res = { ok: false, error: errorText(e) };
+      }
+      answerEl.className = 'a';
+      if (res.ok) {
+        answerEl.replaceChildren(renderAnswer(res.answer));
+        history.push({ question, answer: res.answer });
+        input.placeholder = 'Ask a follow-up…';
+      } else {
+        answerEl.replaceChildren(el('div', 'error', res.error));
+        input.value = question;
+      }
+      busy = false;
+      askBtn.disabled = false;
+      input.focus();
+    };
+    askBtn.addEventListener('click', () => void ask());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        void ask();
+      }
+    });
+    input.focus();
+  }
+
+  chrome.runtime.onMessage.addListener((msg: AskMessage) => {
+    if (msg?.type !== 'pluset:ask:start') return false;
+    void (async () => {
+      if (msg.tabId !== undefined && opts.tabId && (await opts.tabId()) !== msg.tabId) return;
+      void select();
+    })();
+    return false;
+  });
+}

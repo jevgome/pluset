@@ -14,6 +14,7 @@ import { aiSectionPanel } from './aiSectionPanel';
 import { runGeneration } from './aiGenerate';
 import { mountCheatSheet, type CheatSheetPanel } from './cheatSheetPanel';
 import { runSummaries } from './summaryPanel';
+import { startAsk } from '../ask/overlay';
 import { listAiProblems } from '../ai/store';
 import type { SessionOrder } from '../core/progress';
 import type { Section } from '../core/model';
@@ -360,3 +361,4 @@ importInput.addEventListener('change', async () => {
 
 void refreshLibrary();
 void mountAiSettings($('ai-settings'));
+startAsk({ shortcut: 'Alt+Shift+A', tabId: async () => (await chrome.tabs.getCurrent())?.id });

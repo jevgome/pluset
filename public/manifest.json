@@ -14,7 +14,8 @@
     "storage",
     "unlimitedStorage",
     "scripting",
-    "offscreen"
+    "offscreen",
+    "activeTab"
   ],
   "host_permissions": [
     "https://learn.zybooks.com/*",
@@ -37,5 +38,13 @@
       ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "commands": {
+    "ask-about-selection": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Select part of the page and ask a question about it"
+    }
+  }
 }
