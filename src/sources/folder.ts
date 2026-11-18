@@ -6,15 +6,13 @@
 // or whose file is gone. Nothing is uploaded; the files are only read.
 
 import { h } from '../app/dom';
-import { deleteAssets } from '../core/assets';
 import { deleteFolderHandle, folderAccess, getFolderHandle, pickFolder, saveFolderHandle } from '../core/folderHandles';
-import type { Section } from '../core/model';
 import { newId } from '../core/spaces';
-import { deleteUnit, listUnits, loadUnit, saveSectionUnit, uniqueLabel, updateUnitMeta, type UnitMeta } from '../core/storage';
-import { fileToUnit, markdownToUnit, type FileUnit } from './fileUnits';
+import { fileToUnit, markdownToUnit } from './fileUnits';
 import { DOC_EXT, embeddedDocs, HEADING_SEP, linksInSections, noteSection, parseIndexNote, resolveNotePath, type IndexHeading } from './indexNote';
 import { markdownImageRefs } from './markdown';
 import type { SourceAdapter, SyncResult } from './types';
+import { syncUnits, type SyncItem } from './unitSync';
 
 export interface FolderConfig {
   /** Key of the folder handle in IndexedDB. */
@@ -41,7 +39,7 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ext = (name: string) => (name.split('.').pop() ?? '').toLowerCase();
-const noteLabel = (path: string) => (path.split('/').pop() ?? path).replace(NOTE_EXT, '').replace(/_+/g, ' ').trim();
+const noteLabel = (path: string) => (path.split('/').pop() ?? path).replace(NOTE_EXT, '').replace(DOC_EXT, '').replace(/_+/g, ' ').trim();
 
 /** Every file in the folder by path ("Week 1/Lecture.md"), skipping hidden folders. */
 export async function listFolder(dir: FileSystemDirectoryHandle, signal?: AbortSignal): Promise<{ files: Map<string, FileSystemFileHandle>; truncated: boolean }> {
@@ -91,7 +89,6 @@ export function resolveImagePath(notePath: string, src: string, paths: string[])
   return byName[0] ?? null;
 }
 
-const unitAssets = (s: Section | null) => (s?.blocks ?? []).flatMap((b) => ('body' in b ? b.body.images.map((i) => i.url ?? '') : []));
 
 /** One item to sync: a note, or one heading's part of a note. */
 interface Entry {
@@ -200,54 +197,19 @@ async function syncFolder(
     entries = entries.slice(0, MAX_NOTES);
   }
 
-  const all = await listUnits(space);
-  const mine = all.filter((m) => m.source === sourceId);
-  const byKey = new Map(mine.filter((m) => m.origin).map((m) => [m.origin!.key, m]));
-  const labels = new Set(all.map((m) => m.unit));
-  const seen = new Set<string>();
-
-  /** An unchanged unit; it still moves if the index lists it elsewhere now. */
-  const keep = async (old: UnitMeta, order: number) => {
-    res.unchanged!++;
-    if (old.order !== order) await updateUnitMeta(space, old.unit, { order });
-  };
-
-  /** Saves a built unit, replacing the one it came from before (and that one's pictures). */
-  const store = async (old: UnitMeta | undefined, unit: FileUnit, wanted: string, order: number, key: string, version: string) => {
-    const label = old?.unit ?? uniqueLabel(wanted, labels);
-    labels.add(label);
-    if (old) await deleteAssets(unitAssets(await loadUnit(space, old.unit)));
-    const meta: UnitMeta = { space, unit: label, title: unit.title, source: sourceId, order, fetchedAt: new Date().toISOString(), origin: { key, version } };
-    const section: Section = { space, source: sourceId, unit: label, title: unit.title, zyBook: null, chapter: 0, section: 0, subject: null, blocks: unit.blocks };
-    await saveSectionUnit(meta, section);
-    if (old) res.updated++;
-    else res.added++;
-    onProgress(`${old ? '↻' : '✓'} ${key}`);
-  };
-
-  for (const [i, { key, path, heading, file: isDoc }] of entries.entries()) {
-    if (signal.aborted) break;
-    try {
+  const items: SyncItem[] = entries.map(({ key, path, heading, file: isDoc }) => ({
+    key,
+    async prepare() {
       if (isDoc) {
-        // A linked PDF / PowerPoint / Word file: re-imported only when the file changes.
+        // A linked or embedded PDF / PowerPoint / Word file: re-imported only when the file changes.
         const doc = await files.get(path)!.getFile();
         if (doc.size > MAX_DOC_BYTES) throw new Error('too large (over 200 MB)');
-        seen.add(key);
-        const version = `${doc.lastModified}:${doc.size}`;
-        const old = byKey.get(key);
-        if (old && old.origin!.version === version) {
-          await keep(old, i);
-          continue;
-        }
-        const unit = await fileToUnit(doc, space, onProgress);
-        await store(old, unit, unit.label, i, key, version);
-        continue;
+        return { version: `${doc.lastModified}:${doc.size}`, label: noteLabel(doc.name), build: () => fileToUnit(doc, space, onProgress) };
       }
       const { file, text: whole } = await fileText(files.get(path)!);
       const text = heading ? noteSection(whole, heading) : whole;
       if (text === null) throw new Error(`no heading “${heading}” in this note`);
-      if (!text.trim()) continue; // empty notes (e.g. a fresh "Untitled.md") are skipped
-      seen.add(key);
+      if (!text.trim()) return null; // empty notes (e.g. a fresh "Untitled.md") are skipped
       // The pictures it uses, so editing or replacing one counts as a change too.
       const images = new Map<string, File>();
       for (const src of markdownImageRefs(text)) {
@@ -256,34 +218,28 @@ async function syncFolder(
         const img = p ? await files.get(p)!.getFile() : null;
         if (img && img.size <= MAX_IMAGE_BYTES) images.set(src, img);
       }
-      const version = [`${file.lastModified}:${file.size}`, ...[...images.values()].map((f) => `${f.name}:${f.lastModified}:${f.size}`)].join('|');
-      const old = byKey.get(key);
-      if (old && old.origin!.version === version) {
-        await keep(old, i);
-        continue;
-      }
-      const wanted = heading ? `${noteLabel(path)}${HEADING_SEP}${heading}` : noteLabel(path);
-      const unit = await markdownToUnit(text, wanted, space, async (src) => {
-        const f = images.get(src);
-        return f ? new Blob([await f.arrayBuffer()], { type: IMAGE_TYPES[ext(f.name)] }) : null;
-      });
-      await store(old, unit, wanted, i, key, version);
-    } catch (e) {
-      res.failed.push(`${key}: ${message(e)}`);
-      if (byKey.has(key)) seen.add(key); // keep what was there before
-    }
-  }
-
-  // Notes whose file was deleted, moved out or emptied. Only after a complete read.
-  if (!signal.aborted && !truncated) {
-    for (const m of mine) {
-      if (m.origin && seen.has(m.origin.key)) continue;
-      await deleteAssets(unitAssets(await loadUnit(space, m.unit)));
-      await deleteUnit(space, m.unit);
-      res.removed!++;
-      onProgress(`− ${m.origin?.key ?? m.unit} (${useIndex ? 'no longer linked from the index or its notes' : 'no longer in the folder'})`);
-    }
-  }
+      const label = heading ? `${noteLabel(path)}${HEADING_SEP}${heading}` : noteLabel(path);
+      return {
+        version: [`${file.lastModified}:${file.size}`, ...[...images.values()].map((f) => `${f.name}:${f.lastModified}:${f.size}`)].join('|'),
+        label,
+        build: () =>
+          markdownToUnit(text, label, space, async (src) => {
+            const f = images.get(src);
+            return f ? new Blob([await f.arrayBuffer()], { type: IMAGE_TYPES[ext(f.name)] }) : null;
+          }),
+      };
+    },
+  }));
+  await syncUnits({
+    space,
+    sourceId,
+    items,
+    complete: () => !truncated,
+    goneReason: useIndex ? 'no longer linked from the index or its notes' : 'no longer in the folder',
+    onProgress,
+    signal,
+    res,
+  });
   return res;
 }
 
