@@ -45,11 +45,15 @@ problems, summaries, cheat sheets and practice history.
    - **zyBooks**: enter the book code (or fill it in from your open zyBooks tab) and the
      sections to capture (`8.5`, `8.1-8.4`, or `8` for a whole chapter). **Sync** captures them
      with your zyBooks login.
-   - **Folder of markdown files**: **Choose folder** and pick the folder with the class's `.md`
-     notes (an Obsidian vault, or a folder inside one). Pluset only reads it. Each note becomes an
-     item, with the pictures it uses as figures; Obsidian `![[embeds]]`, `[[links]]` and
+   - **Folder of markdown files**: **Choose folder** and pick the folder with your `.md` notes
+     (your whole Obsidian vault is fine; Pluset only reads it). Then type the class's **index
+     note**: the note that links to all of this class's notes. Only the notes it links to come
+     in, in the order they're linked. If the index has headings (e.g. "Exam 1", "Exam 2"), untick
+     the ones that aren't part of the class, and a link to a heading (`[[Pumps#Pump curves]]`)
+     brings in just that part of the note. (Or choose **Every note in the folder** for a folder
+     that holds only this class.) Each note becomes an item, with the pictures it uses as figures; Obsidian `![[embeds]]`, `[[links]]` and
      `%%comments%%` are understood, and hidden folders such as `.obsidian` are skipped. **Sync**
-     brings in new and edited notes and drops deleted ones. If Chrome is allowed to keep access
+     brings in new and edited notes and drops ones that are deleted or no longer linked. If Chrome is allowed to keep access
      ("Allow on every visit"), this also happens on its own when you open the class or come back
      to the tab.
    - **OneNote**, **HuskyCT slides**: automatic sync is coming in the next updates. Save where the notes are now, and add them with **Add files** meanwhile.

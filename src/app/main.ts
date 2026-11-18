@@ -179,7 +179,7 @@ function renderSources() {
     sync.addEventListener('click', () => (adapter.status === 'auto' ? void syncSource(src.id) : openAddFiles(viewerPanel(), space!, () => void refreshClasses().then(refreshLibrary))));
     const edit = h('button', { type: 'button', class: 'link-button' }, 'Settings');
     edit.addEventListener('click', () =>
-      openEditSource(viewerPanel(), space!, src, adapter, () => void refreshClasses().then(showEmpty), showEmpty),
+      openEditSource(viewerPanel(), space!, src, adapter, () => void refreshClasses().then(() => (showEmpty(), adapter.status === 'auto' ? syncSource(src.id) : undefined)), showEmpty),
     );
     const remove = h('button', { type: 'button', class: 'link-button link-button--danger' }, 'Remove');
     remove.addEventListener('click', async () => {

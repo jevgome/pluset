@@ -327,9 +327,11 @@ button.link-button--danger { color: var(--error); }
 .wiz-form legend { font-weight: 700; padding: 0 4px; }
 .src-form { display: flex; flex-direction: column; gap: 8px; }
 .src-form button { align-self: flex-start; }
-.src-form input[type='checkbox'] { width: auto; padding: 0; }
+.src-form input[type='checkbox'], .src-form input[type='radio'] { width: auto; padding: 0; flex: none; }
 .src-folder { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .src-folder__name { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.src-sections { display: flex; flex-direction: column; gap: 4px; }
+.src-form [hidden] { display: none; }
 
 .drop { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 26px 16px; border: 2px dashed var(--border); border-radius: 10px; cursor: pointer; background: var(--bg); }
 .drop input { display: none; }
