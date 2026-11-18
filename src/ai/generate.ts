@@ -70,7 +70,7 @@ async function fetchImage(img: BookImage, signal?: AbortSignal): Promise<Content
 }
 
 /** The shared prefix of both requests: figure images, then the book material (cached). */
-async function bookContent(ctx: BookContext, sendImages: boolean, onProgress: (m: string) => void, signal?: AbortSignal): Promise<ContentPart[]> {
+export async function bookContent(ctx: BookContext, sendImages: boolean, onProgress: (m: string) => void, signal?: AbortSignal): Promise<ContentPart[]> {
   const parts: ContentPart[] = [];
   if (sendImages && ctx.images.length) {
     const chosen = ctx.images.slice(0, MAX_IMAGES);

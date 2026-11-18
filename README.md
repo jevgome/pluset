@@ -83,6 +83,20 @@ sections in the library and click **Generate AI problems**. Each run:
 Saved problems appear under each section and in practice sessions. The result panel shows
 what was rejected and why, plus token usage and an estimated cost.
 
+## Section summaries
+
+Tick sections in the library and click **Summarize N sections**. The model chosen in AI settings
+rewrites each section as study notes: shorter and easier to read, but complete. Every definition,
+every equation with its symbols, units, assumptions, conditions and special cases, every Note box,
+and the details that sharpen a concept (exceptions, common mistakes, insights from the activities'
+explanations) are kept. Figures and animations are explained in words, so the notes work without
+pictures; tables of values are reproduced. Each section is one request, run in book order, and
+saved, so opening the same sections again is instant; **Regenerate** redoes one section (or all).
+**Download PDF** (print dialog) and **Download HTML** save the notes as one document.
+
+With the Claude API (and "Send figure images" on in AI settings) the model also sees the figure images; Claude
+Code works from the book's figure captions and descriptions.
+
 ## Cheat sheets
 
 Click **Make a cheat sheet** in the sidebar. Choose your study guide (PDF, Word .docx, text,

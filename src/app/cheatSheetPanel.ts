@@ -16,10 +16,11 @@ import {
 } from '../ai/cheatSheet';
 import { AiError } from '../ai/provider';
 import { createProvider, loadSettings, modelInfo } from '../ai/settings';
-import { readStudyGuide, STUDY_GUIDE_ACCEPT, toBase64, type StudyGuide } from '../ai/studyGuide';
+import { readStudyGuide, STUDY_GUIDE_ACCEPT, type StudyGuide } from '../ai/studyGuide';
 import type { Section } from '../core/model';
 import { sectionLabel } from '../core/model';
 import { h, typeset } from './dom';
+import { downloadFile, escapeHtml, katexCss, printPdf } from './exportDoc';
 
 /** Font sizes tried when fitting, in points. Below 6 pt gets hard to read. */
 const MAX_PT = 10;
@@ -439,51 +440,6 @@ const fileBase = (s: StoredCheatSheet) =>
     .replace(/\s+/g, '-')
     .slice(0, 60) || 'cheat-sheet';
 
-function downloadFile(name: string, blob: Blob) {
-  const url = URL.createObjectURL(blob);
-  const a = h('a', { href: url, download: name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
-let katexCssPromise: Promise<string> | null = null;
-
-/** KaTeX's CSS from the page's stylesheets, with its woff2 fonts inlined so the file works offline. */
-function katexCss(): Promise<string> {
-  katexCssPromise ??= (async () => {
-    const out: string[] = [];
-    for (const sheet of [...document.styleSheets]) {
-      let rules: CSSRuleList;
-      try {
-        rules = sheet.cssRules;
-      } catch {
-        continue;
-      }
-      const base = sheet.href ?? document.baseURI;
-      for (const rule of [...rules]) {
-        if (rule instanceof CSSFontFaceRule) {
-          if (!/KaTeX/i.test(rule.style.getPropertyValue('font-family'))) continue;
-          const m = /url\(\s*["']?([^"')]+\.woff2[^"')]*)["']?\s*\)/.exec(rule.cssText);
-          if (!m) continue;
-          const res = await fetch(new URL(m[1]!, base));
-          if (!res.ok) continue;
-          const data = toBase64(new Uint8Array(await res.arrayBuffer()));
-          out.push(rule.cssText.replace(/src\s*:[^;]+;/, `src: url(data:font/woff2;base64,${data}) format("woff2");`));
-        } else if (rule.cssText.includes('.katex')) {
-          out.push(rule.cssText);
-        }
-      }
-    }
-    return out.join('\n');
-  })();
-  katexCssPromise.catch(() => (katexCssPromise = null));
-  return katexCssPromise;
-}
-
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
 async function standaloneHtml(s: StoredCheatSheet, pagesEl: HTMLElement, pt: number): Promise<string> {
   const clone = pagesEl.cloneNode(true) as HTMLElement;
   [...clone.children].slice(MAX_PAGES).forEach((p) => p.remove());
@@ -502,21 +458,4 @@ html, body { margin: 0; background: #fff; }
 @media print { .cs-pages { display: block; } .cs-page { break-after: page; } .cs-page:last-child { break-after: auto; } }
 </style></head>
 <body>${clone.outerHTML}</body></html>`;
-}
-
-/** Opens the print dialog for the sheet alone (choose "Save as PDF" as the destination). */
-async function printPdf(html: string) {
-  const frame = h('iframe', { title: 'Cheat sheet print', 'aria-hidden': 'true' }) as HTMLIFrameElement;
-  Object.assign(frame.style, { position: 'fixed', left: '-10000px', top: '0', width: '900px', height: '1200px', border: '0' });
-  const loaded = new Promise<void>((resolve) => frame.addEventListener('load', () => resolve(), { once: true }));
-  frame.srcdoc = html;
-  document.body.append(frame);
-  await loaded;
-  const win = frame.contentWindow;
-  if (!win) throw new Error('Couldn’t open the print view.');
-  await win.document.fonts.ready;
-  win.addEventListener('afterprint', () => setTimeout(() => frame.remove(), 500), { once: true });
-  setTimeout(() => frame.isConnected && frame.remove(), 10 * 60_000);
-  win.focus();
-  win.print();
 }

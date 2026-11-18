@@ -1,0 +1,58 @@
+/* Section summaries, styled as a printable document. Used in the app and in the
+   downloaded or printed file, so colors are fixed (dark ink on white paper). */
+
+.sm-doc {
+  max-width: 7.3in; margin: 0 auto; padding: 0.55in 0.6in; box-sizing: border-box;
+  background: #fff; color: #1a1a1a;
+  font: 10.5pt/1.5 Georgia, 'Times New Roman', serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.sm-doc h1 { font: 700 1.7em/1.2 'Helvetica Neue', Helvetica, Arial, sans-serif; margin: 0 0 0.2em; }
+.sm-doc h2, .sm-doc h3 { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; line-height: 1.25; break-after: avoid; }
+.sm-sub { color: #666; margin: 0 0 1em; font-size: 0.92em; }
+.sm-toc { margin: 0 0 1.4em; padding: 0.6em 0.9em; background: #f4f4f2; border-radius: 4px; }
+.sm-toc ol { margin: 0.2em 0 0; padding-left: 1.4em; }
+.sm-toc a { color: #1d4ea8; text-decoration: none; }
+
+.sm-section { margin-top: 1.6em; }
+.sm-section + .sm-section { border-top: 2px solid #1a1a1a; padding-top: 1em; }
+.sm-section > h2 { font-size: 1.35em; margin: 0 0 0.25em; }
+.sm-num { color: #1d4ea8; margin-right: 0.35em; }
+.sm-meta { font: 0.8em/1.3 system-ui, sans-serif; color: #888; margin: 0 0 0.6em; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sm-meta button { font: 600 1em/1 system-ui, sans-serif; padding: 3px 8px; border-radius: 4px; border: 1px solid #1d4ea8; background: #fff; color: #1d4ea8; cursor: pointer; }
+.sm-overview { font-style: italic; color: #333; margin: 0 0 0.8em; }
+
+.sm-doc h3 { font-size: 1.08em; margin: 1.1em 0 0.35em; color: #1d4ea8; }
+.sm-doc p { margin: 0.4em 0; }
+.sm-doc ul, .sm-doc ol { margin: 0.3em 0 0.5em; padding-left: 1.4em; }
+.sm-doc li { margin: 0.12em 0; }
+
+.sm-def { margin: 0.5em 0; break-inside: avoid; }
+.sm-def__term { font-weight: 700; }
+
+.sm-eq { margin: 0.7em 0; padding: 0.45em 0.8em; border-left: 3px solid #1d4ea8; background: #f5f8fe; break-inside: avoid; }
+.sm-eq__name { font: 700 0.95em/1.3 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+.sm-eq .katex-display { margin: 0.35em 0; overflow-x: auto; overflow-y: hidden; }
+.sm-label { font: 700 0.78em/1.3 'Helvetica Neue', Helvetica, Arial, sans-serif; text-transform: uppercase; letter-spacing: 0.04em; color: #555; margin-top: 0.35em; }
+.sm-cond li { font-style: italic; }
+
+.sm-note { margin: 0.7em 0; padding: 0.45em 0.8em; border-left: 3px solid #b26b00; background: #fff7e8; break-inside: avoid; }
+.sm-note__title { font: 700 0.85em/1.3 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #8a5300; text-transform: uppercase; letter-spacing: 0.03em; }
+
+.sm-fig { margin: 0.7em 0; padding: 0.45em 0.8em; border: 1px dashed #999; border-radius: 4px; break-inside: avoid; }
+.sm-fig__title { font: 700 0.9em/1.3 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #444; }
+
+.sm-ex { margin: 0.7em 0; padding: 0.45em 0.8em; border-left: 3px solid #2f7a3f; background: #f2f9f3; break-inside: avoid; }
+.sm-ex__title { font: 700 0.9em/1.3 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #2f7a3f; }
+
+.sm-table { margin: 0.7em 0; break-inside: avoid; overflow-x: auto; }
+.sm-table__title { font: 700 0.9em/1.3 'Helvetica Neue', Helvetica, Arial, sans-serif; margin-bottom: 0.25em; }
+.sm-table table { border-collapse: collapse; font-size: 0.92em; }
+.sm-table th, .sm-table td { border: 1px solid #bbb; padding: 0.2em 0.55em; text-align: left; vertical-align: top; }
+.sm-table th { background: #eee; }
+
+.sm-keys { margin: 1em 0 0; padding: 0.5em 0.9em; background: #f1f1ef; border-radius: 4px; break-inside: avoid; }
+.sm-keys__title { font: 700 0.9em/1.3 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+
+.sm-pending { color: #888; font-style: italic; }
+.sm-error { color: #b42318; }

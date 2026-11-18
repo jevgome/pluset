@@ -281,3 +281,8 @@ label.check input { margin-top: 3px; accent-color: var(--accent); }
 .cs-output { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .cs-preview { overflow-x: auto; padding: 16px 0; background: var(--surface-2); border-radius: var(--radius); }
 .cs-preview .cs-page { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25); }
+
+/* ---------- Summaries ---------- */
+
+.sm-wrap { background: var(--surface-2); border-radius: var(--radius); padding: 16px; margin-top: 12px; }
+.sm-wrap .sm-doc { box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2); }
