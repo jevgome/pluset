@@ -1,12 +1,13 @@
-// Section summaries: the AI rewrites a captured section as complete study notes.
-// Every definition, equation (with its symbols, assumptions and special cases),
-// note and clarifying detail is kept; figures are explained in words so the notes
-// stand on their own without pictures. One request per section, saved locally.
+// Section summaries: the AI rewrites a captured section as study notes at a chosen
+// detail level. At full detail every definition, equation (with its symbols,
+// assumptions and special cases), note and clarifying detail is kept; the book's own
+// figures are shown where they help, with what to notice in each. One request per
+// section, saved locally.
 
 import type { Section } from '../core/model';
 import { sectionLabel } from '../core/model';
 import { buildBookContext, estimateTokens } from './context';
-import { bookContent } from './generate';
+import { bookContent, findImage } from './generate';
 import { AiError, costOf, type AiProvider, type Usage } from './provider';
 import { modelInfo, type AiSettings } from './settings';
 
@@ -26,6 +27,8 @@ export interface SummaryBlock {
   conditions: string[];
   /** Table rows, first row is the header. */
   rows: string[][];
+  /** ID of the book image to show (figure blocks), or "". */
+  figure_id?: string;
 }
 
 export interface SectionSummary {
@@ -58,9 +61,9 @@ export interface DetailLevel {
 export const DETAIL_LEVELS: DetailLevel[] = [
   { level: 1, name: 'Essentials', hint: 'The main concepts and equations only; each section reads in under 5 minutes.' },
   { level: 2, name: 'Brief', hint: 'Main concepts, equations with their key assumptions, and the most important notes.' },
-  { level: 3, name: 'Standard', hint: 'All equations with their assumptions, the important notes and details, figures in short.' },
+  { level: 3, name: 'Standard', hint: 'All equations with their assumptions, the important notes and details, and the figures that matter.' },
   { level: 4, name: 'Detailed', hint: 'Nearly everything, worded more tightly than Complete.' },
-  { level: 5, name: 'Complete', hint: 'Every definition, equation, assumption, note and detail, with figures fully explained.' },
+  { level: 5, name: 'Complete', hint: 'Every definition, equation, assumption, note and detail, with the book’s figures shown and explained.' },
 ];
 export const MAX_DETAIL = 5;
 export const detailLevel = (n: number) => DETAIL_LEVELS[Math.min(MAX_DETAIL, Math.max(1, Math.round(n))) - 1]!;
@@ -68,7 +71,7 @@ export const detailLevel = (n: number) => DETAIL_LEVELS[Math.min(MAX_DETAIL, Mat
 const BLOCK_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['kind', 'title', 'text', 'latex', 'items', 'conditions', 'rows'],
+  required: ['kind', 'title', 'text', 'latex', 'items', 'conditions', 'rows', 'figure_id'],
   properties: {
     kind: { type: 'string', enum: ['heading', 'paragraph', 'definition', 'equation', 'note', 'list', 'table', 'figure', 'example'] },
     title: { type: 'string' },
@@ -77,6 +80,7 @@ const BLOCK_SCHEMA = {
     items: { type: 'array', items: { type: 'string' } },
     conditions: { type: 'array', items: { type: 'string' } },
     rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
+    figure_id: { type: 'string' },
   },
 };
 
@@ -92,7 +96,7 @@ export const SUMMARY_SCHEMA = {
   },
 };
 
-export const SUMMARY_SYSTEM = `You turn a section of a student's zyBooks textbook into complete, easy-to-study notes. You will receive the section's reading, figures (as images and/or descriptions), tables, notes, worked examples, animations' step-by-step descriptions, and the book's activities with their answers and explanations.
+export const SUMMARY_SYSTEM = `You turn a section of a student's zyBooks textbook into easy-to-study notes. You will receive the section's reading, figures (as images and/or descriptions), tables, notes, worked examples, animations' step-by-step descriptions, and the book's activities with their answers and explanations.
 
 The book material is the only source you may use. Every concept, equation, definition, assumption, value and method you write must come from it, in the book's own notation and terminology. Don't add anything the book doesn't say, even if you know it to be true.`;
 
@@ -135,9 +139,11 @@ const COMPLETE = `The notes replace re-reading the section, so nothing important
 
 `;
 
-const FIGURES_FULL = `Figures and animations: the student will not see any pictures, so explain in words everything a figure, chart or animation shows that matters (shapes, directions, trends, which quantity changes how, labels, regions, what is measured where). Use a figure block, titled with the book's label (e.g. "Figure 8.5.2: Pressure distribution"). Reproduce tables of values as table blocks with the book's numbers and units.`;
+const FIGURE_HOW = `To show a figure, use a figure block with figure_id set to the image's ID from "[Image <id>: ...]" in the book material (exactly as written there) and title set to the book's label and caption (e.g. "Figure 8.5.2: Pressure distribution"). Place it right next to the text it supports. Its text says what to notice and how to read it (axes, trends, regions, directions, labels), so the picture and the words support each other. Only use IDs that appear in the book material; if a figure has no image ID (e.g. an animation), use a figure block with figure_id "" and describe it in words.`;
 
-const FIGURES_SHORT = `Figures and animations: the student will not see any pictures. Include a figure only as far as the detail level above allows, and then explain what it shows in words, in a figure block titled with the book's label. Never refer to a figure as if the student could see it. Include tables only as the detail level allows, as table blocks with the book's numbers and units.`;
+const FIGURES_FULL = `Figures: the notes show the book's own figures. Include every figure that helps understand the section, above all graphs and charts of how one quantity depends on another, charts used to read values, and diagrams of geometry, forces, flow or setups. ${FIGURE_HOW} Describe animations' steps in words. Reproduce tables of values as table blocks with the book's numbers and units (or show the table's image if it has one and it's clearer).`;
+
+const FIGURES_SHORT = `Figures: the notes can show the book's own figures. Include one where a concept is hard to grasp without a picture, especially a graph or chart of how quantities relate or a diagram of the setup, and as the detail level above allows (at Essentials, only the one or two figures the main ideas depend on). ${FIGURE_HOW} Include tables only as the detail level allows.`;
 
 export function summaryInstructions(label: string, title: string, detail = MAX_DETAIL): string {
   const level = detailLevel(detail).level;
@@ -147,7 +153,7 @@ ${scopeFor(level)}${level >= 4 ? FIGURES_FULL : FIGURES_SHORT}
 
 Make it digestible: follow the book's order, break it into short headed parts, use short paragraphs and lists, and bold the key terms with <b>…</b>. Don't repeat the same fact in several places. Leave out zyBooks navigation, activity questions themselves, and videos.
 
-Blocks (fields that don't apply are "" or []):
+Blocks (fields that don't apply are "" or []; figure_id is "" except in figure blocks):
 - heading: title = a subsection heading.
 - paragraph: text = explanation.
 - definition: title = the term, text = its definition, conditions = qualifications or cases.
@@ -155,7 +161,7 @@ Blocks (fields that don't apply are "" or []):
 - note: title = a short label (e.g. "Note" or what it's about), text = the note.
 - list: title = optional lead-in, items = the points.
 - table: title = the table's label and caption, rows = rows of cells, first row is the header.
-- figure: title = the figure's label and caption, text = what it shows, in words.
+- figure: figure_id = the book image to show (or ""), title = the figure's label and caption, text = what to notice in it.
 - example: title = the example's label and topic, text = the setup (given and find), latex = the key equation if useful, items = the solution steps with results.
 
 Text fields: inline math as \\( ... \\); only <b>, <i>, <sub> and <sup> HTML; no Markdown. title (top level): the section title. overview: one or two sentences on what the section covers. key_points: the three to six things most worth remembering.`;
@@ -195,6 +201,8 @@ export async function summarizeSection(req: SummaryRequest): Promise<SummaryResu
     signal,
   });
   const summary = cleanSummary(res.data, label, section.title);
+  // Drop figure IDs the section doesn't have (the block's words still describe it).
+  for (const b of summary.blocks) if (b.figure_id && !findImage(b.figure_id, [section])?.url) b.figure_id = '';
   if (!summary.blocks.length) throw new AiError('bad_output', `The AI returned an empty summary for ${label}. Try again.`);
   return {
     stored: { book: section.book, summary, createdAt: new Date().toISOString(), model: res.model, detail },
@@ -221,9 +229,10 @@ export function cleanSummary(data: unknown, section: string, fallbackTitle: stri
         items: strs(b?.items),
         conditions: strs(b?.conditions),
         rows: (Array.isArray(b?.rows) ? b.rows : []).filter(Array.isArray).map((r: unknown[]) => r.map((c) => (typeof c === 'string' ? c.trim() : String(c ?? '')))),
+        figure_id: kind === 'figure' ? str(b?.figure_id) : '',
       };
     })
-    .filter((b) => b.title || b.text || b.latex || b.items.length || b.rows.length);
+    .filter((b) => b.title || b.text || b.latex || b.items.length || b.rows.length || b.figure_id);
   return { section, title: str(d.title) || fallbackTitle, overview: str(d.overview), blocks, key_points: strs(d.key_points) };
 }
 

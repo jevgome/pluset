@@ -6,6 +6,7 @@
 import katex from 'katex';
 import docCss from './summary.css?inline';
 import { AiError } from '../ai/provider';
+import { findImage } from '../ai/generate';
 import { mapLimited } from '../ai/parallel';
 import { createProvider, loadSettings, modelInfo } from '../ai/settings';
 import {
@@ -22,12 +23,13 @@ import {
   type StoredSummary,
   type SummaryBlock,
 } from '../ai/summary';
-import type { Section } from '../core/model';
+import type { ImageRef, Section } from '../core/model';
 import { sectionLabel } from '../core/model';
 import { normalizeLatex } from '../core/zymarkup';
 import { h, typeset } from './dom';
 import { downloadFile, escapeHtml, katexCss, printPdf } from './exportDoc';
 import { sanitizeHtml } from './sanitize';
+import { toBase64 } from '../ai/studyGuide';
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -55,7 +57,7 @@ function equation(latex: string): HTMLElement {
   return el;
 }
 
-function blockEl(b: SummaryBlock): HTMLElement {
+function blockEl(b: SummaryBlock, image: (id: string) => ImageRef | null): HTMLElement {
   switch (b.kind) {
     case 'heading':
       return rich(b.title || b.text, 'h3');
@@ -91,8 +93,15 @@ function blockEl(b: SummaryBlock): HTMLElement {
       );
       return h('div', { class: 'sm-table' }, b.title ? rich(b.title, 'div', 'sm-table__title') : null, table, b.text ? rich(b.text) : null);
     }
-    case 'figure':
-      return h('div', { class: 'sm-fig' }, rich(b.title || 'Figure', 'div', 'sm-fig__title'), b.text ? rich(b.text) : null, b.items.length ? list(b.items) : null);
+    case 'figure': {
+      const img = b.figure_id ? image(b.figure_id) : null;
+      return h(
+        'figure',
+        { class: `sm-fig${img?.url ? ' sm-fig--image' : ''}` },
+        img?.url ? h('img', { src: img.url, alt: img.alt || b.title, loading: 'lazy' }) : null,
+        h('figcaption', {}, rich(b.title || 'Figure', 'div', 'sm-fig__title'), b.text ? rich(b.text) : null, b.items.length ? list(b.items) : null),
+      );
+    }
     case 'example':
       return h(
         'div',
@@ -111,10 +120,10 @@ function blockEl(b: SummaryBlock): HTMLElement {
 
 const anchorId = (label: string) => `sm-${label.replace(/\./g, '-')}`;
 
-function summaryBody(s: SectionSummary): HTMLElement[] {
+function summaryBody(s: SectionSummary, image: (id: string) => ImageRef | null): HTMLElement[] {
   const out: HTMLElement[] = [];
   if (s.overview) out.push(rich(s.overview, 'p', 'sm-overview'));
-  out.push(...s.blocks.map(blockEl));
+  out.push(...s.blocks.map((b) => blockEl(b, image)));
   if (s.key_points.length) out.push(h('div', { class: 'sm-keys' }, h('div', { class: 'sm-keys__title' }, 'Key points'), list(s.key_points)));
   return out;
 }
@@ -125,6 +134,24 @@ const fileBase = (title: string) =>
     .trim()
     .replace(/\s+/g, '-')
     .slice(0, 60) || 'summary';
+
+/** Embeds images as data URIs so the downloaded file works offline (an image that can't be fetched keeps its link). */
+async function inlineImages(root: HTMLElement) {
+  await Promise.all(
+    [...root.querySelectorAll('img')].map(async (img) => {
+      img.removeAttribute('loading');
+      try {
+        const res = await fetch(img.src);
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const type = blob.type.startsWith('image/') ? blob.type : 'image/png';
+        img.src = `data:${type};base64,${toBase64(new Uint8Array(await blob.arrayBuffer()))}`;
+      } catch {
+        /* keep the original URL */
+      }
+    }),
+  );
+}
 
 /** Rough reading time of a rendered summary, in minutes (technical text: about 180 words a minute). */
 function readingMinutes(el: HTMLElement): number {
@@ -187,7 +214,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
       'section',
       { class: 'zy-gen cs-panel' },
       h('h3', {}, `Summaries: ${labels.join(', ')}`),
-      h('p', { class: 'hint' }, 'Study notes for each section, with figures explained in words. Written by the AI model chosen in AI settings and saved per detail level, so switching back to a level you already made is instant. Download PDF opens the print dialog: choose “Save as PDF”.'),
+      h('p', { class: 'hint' }, 'Study notes for each section, with the book’s figures where they help. Written by the AI model chosen in AI settings and saved per detail level, so switching back to a level you already made is instant. Download PDF opens the print dialog: choose “Save as PDF”.'),
       detailControl,
       steps,
       status,
@@ -217,7 +244,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
     redo.addEventListener('click', () => void generate([section]));
     const readTime = h('span');
     const meta = h('div', { class: 'sm-meta' }, `${detailLevel(stored.detail ?? MAX_DETAIL).name} · ${new Date(stored.createdAt).toLocaleDateString()} · ${stored.model} · `, readTime, redo);
-    const body = h('div', {}, ...summaryBody(stored.summary));
+    const body = h('div', {}, ...summaryBody(stored.summary, (id) => findImage(id, [section])));
     slot.replaceChildren(heading, meta, body);
     typeset(slot);
     readTime.textContent = `about ${readingMinutes(body)} min read`;
@@ -232,7 +259,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
 
   /** Shows what's saved at the current level. */
   const showLevel = async () => {
-    docSub.textContent = `${detailLevel(detail).name} study notes from your zyBooks sections. Figures are described in words.`;
+    docSub.textContent = `${detailLevel(detail).name} study notes from your zyBooks sections.`;
     missing = [];
     for (const s of sections) {
       const stored = await saved(s);
@@ -335,6 +362,7 @@ export async function runSummaries(panel: HTMLElement, sections: Section[]) {
   const exportHtml = async () => {
     const clone = doc.cloneNode(true) as HTMLElement;
     clone.querySelectorAll('.sm-meta, .sm-pending, .sm-error').forEach((el) => el.remove());
+    await inlineImages(clone);
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>

@@ -28,12 +28,31 @@ describe('section summaries', () => {
     expect(s.key_points).toEqual(['a']);
   });
 
-  it('asks for notes, assumptions and figures in words', () => {
+  it('asks for notes, assumptions and the book’s figures by image ID', () => {
     const t = summaryInstructions('8.5', 'Minor losses');
     expect(t).toContain('section 8.5 (Minor losses)');
     expect(t).toMatch(/Note boxes/);
-    expect(t).toMatch(/will not see any pictures/);
+    expect(t).toMatch(/figure_id set to the image's ID/);
+    expect(t).toMatch(/graphs and charts/);
     expect(t).toMatch(/assumption/);
+    expect(summaryInstructions('8.5', 'Minor losses', 1)).toMatch(/only the one or two figures/);
+  });
+
+  it('keeps figure IDs only on figure blocks', () => {
+    const s = cleanSummary(
+      {
+        title: 't',
+        overview: '',
+        blocks: [
+          { kind: 'figure', title: 'Figure 8.5.2', text: 'Separation at the corner.', latex: '', items: [], conditions: [], rows: [], figure_id: ' img-42 ' },
+          { kind: 'paragraph', title: '', text: 'x', latex: '', items: [], conditions: [], rows: [], figure_id: 'img-42' },
+        ],
+        key_points: [],
+      },
+      '8.5',
+      't',
+    );
+    expect(s.blocks.map((b) => b.figure_id)).toEqual(['img-42', '']);
   });
 
   it('scales the instructions with the detail level', () => {

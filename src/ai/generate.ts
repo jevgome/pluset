@@ -217,14 +217,17 @@ export async function generateProblems(req: GenerateRequest): Promise<GenerateRe
 
 /** Resolves a problem's figure_id to a book image (for display). */
 export function figureFor(problem: AiProblem, sections: Section[]): ImageRef | null {
-  if (!problem.figure_id) return null;
+  return problem.figure_id ? findImage(problem.figure_id, sections) : null;
+}
+
+/** The book image with this ID in `sections`, or null. */
+export function findImage(id: string, sections: Section[]): ImageRef | null {
   for (const s of sections) {
     for (const b of s.blocks) {
       if (!('body' in b)) continue;
-      const img = b.body.images.find((i) => i.id === problem.figure_id);
+      const img = b.body.images.find((i) => i.id === id);
       if (img) return img;
     }
   }
   return null;
 }
-

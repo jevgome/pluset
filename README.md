@@ -98,8 +98,9 @@ Tick sections in the library and click **Summarize N sections**. The model chose
 rewrites each section as study notes: shorter and easier to read, but complete. Every definition,
 every equation with its symbols, units, assumptions, conditions and special cases, every Note box,
 and the details that sharpen a concept (exceptions, common mistakes, insights from the activities'
-explanations) are kept. Figures and animations are explained in words, so the notes work without
-pictures; tables of values are reproduced. Each section is one request, run in book order, and
+explanations) are kept. The book's own figures are shown where they help, above all graphs, charts and
+diagrams, each with a note on what to notice; animations are described in words, and tables of values
+are reproduced. Each section is one request, run in book order, and
 saved, so opening the same sections again is instant; **Regenerate** redoes one section (or all).
 **Download PDF** (print dialog) and **Download HTML** save the notes as one document.
 
