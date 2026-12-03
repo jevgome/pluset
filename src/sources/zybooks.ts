@@ -60,14 +60,14 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
 
   async sync({ space, source, onProgress, signal }): Promise<SyncResult> {
     const { book, spec } = source.config;
-    if (!book) return { added: 0, updated: 0, failed: [], message: 'Add the book code in this source’s settings first.' };
+    if (!book) return { added: 0, updated: 0, failed: [], message: 'Add the book code in this source’s settings first.', needsSetup: true };
     let requests;
     try {
       requests = parseSectionSpec(spec);
     } catch (e) {
-      return { added: 0, updated: 0, failed: [], message: e instanceof SectionSpecError ? e.message : message(e) };
+      return { added: 0, updated: 0, failed: [], message: e instanceof SectionSpecError ? e.message : message(e), needsSetup: true };
     }
-    if (!requests.length) return { added: 0, updated: 0, failed: [], message: 'Choose which sections to capture in this source’s settings (e.g. 8.1-8.4, or 8 for a whole chapter).' };
+    if (!requests.length) return { added: 0, updated: 0, failed: [], message: 'Choose which sections to capture under “Sections to capture” (e.g. 8.1-8.4, or 8 for a whole chapter).', needsSetup: true };
 
     onProgress('Looking for your zyBooks login…');
     const tokens = await findZySession().then((s) => s.tokens, () => [] as string[]);

@@ -21,6 +21,8 @@ export interface SyncResult {
   unchanged?: number;
   /** Shown to the student after syncing (e.g. why nothing was synced). */
   message?: string;
+  /** The source's settings are missing something it needs: Pluset opens them for the student. */
+  needsSetup?: boolean;
 }
 
 export interface SourceAdapter<C = Record<string, unknown>> {

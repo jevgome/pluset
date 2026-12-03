@@ -6,7 +6,7 @@ import { watchAssetImages } from '../core/assets';
 import { ensureMigrated } from '../core/migrate';
 import { titleAddsToLabel, type Section } from '../core/model';
 import type { SessionOrder } from '../core/progress';
-import { getCurrentSpaceId, getSpace, listSpaces, setCurrentSpaceId, updateSpace, type Space } from '../core/spaces';
+import { getCurrentSpaceId, getSpace, listSpaces, setCurrentSpaceId, updateSpace, type SourceConfig, type Space } from '../core/spaces';
 import { deleteUnit, listUnits, loadUnit, type UnitMeta } from '../core/storage';
 import { startAsk } from '../ask/overlay';
 import { adapterFor } from '../sources';
@@ -178,9 +178,7 @@ function renderSources() {
     const sync = h('button', { type: 'button', class: 'secondary sources__sync' }, adapter.status === 'auto' ? 'Sync' : 'Add files') as HTMLButtonElement;
     sync.addEventListener('click', () => (adapter.status === 'auto' ? void syncSource(src.id) : openAddFiles(viewerPanel(), space!, () => void refreshClasses().then(refreshLibrary))));
     const edit = h('button', { type: 'button', class: 'link-button' }, 'Settings');
-    edit.addEventListener('click', () =>
-      openEditSource(viewerPanel(), space!, src, adapter, () => void refreshClasses().then(() => (showEmpty(), adapter.status === 'auto' ? syncSource(src.id) : undefined)), showEmpty),
-    );
+    edit.addEventListener('click', () => editSource(src));
     const remove = h('button', { type: 'button', class: 'link-button link-button--danger' }, 'Remove');
     remove.addEventListener('click', async () => {
       const n = (await listUnits(space!.id)).filter((u) => u.source === src.id).length;
@@ -200,6 +198,13 @@ function renderSources() {
       ),
     );
   }
+}
+
+/** Opens a source's settings; saving re-syncs a source that syncs automatically. */
+function editSource(src: SourceConfig) {
+  if (!space) return;
+  const adapter = adapterFor(src.kind);
+  openEditSource(viewerPanel(), space, src, adapter, () => void refreshClasses().then(() => (showEmpty(), adapter.status === 'auto' ? syncSource(src.id) : undefined)), showEmpty);
 }
 
 let syncing = false;
@@ -228,6 +233,7 @@ async function syncSource(sourceId: string, quiet = false) {
       held.filter((m) => /^[✓↻−]/.test(m)).forEach((m) => log(m));
     }
     if (res.message) log(res.message, changed || res.unchanged ? 'info' : 'error');
+    if (res.needsSetup && !quiet) editSource(src);
     for (const f of res.failed) log(`✗ ${f}`, 'error');
     if (changed || res.unchanged) {
       const parts = [res.added && `${res.added} new`, res.updated && `${res.updated} updated`, res.removed && `${res.removed} removed`, res.unchanged && `${res.unchanged} unchanged`].filter(Boolean);
