@@ -34,11 +34,12 @@ export function slideConverter(): Promise<SlideConverter | null> {
 }
 
 /**
- * How a .pptx would be imported right now: "slides" or "text". Sources add it to a file's
+ * How a .pptx would be imported right now: drawn slides ("slides2") or "text". Sources add it to a file's
  * version, so slides imported as text are imported again once slides can be shown.
  */
-export async function slideMode(): Promise<'slides' | 'text'> {
-  return (await slideConverter()) ? 'slides' : 'text';
+export async function slideMode(): Promise<string> {
+  // The number changes when drawn slides are laid out differently, so they're redone.
+  return (await slideConverter()) ? 'slides2' : 'text';
 }
 
 /** The PowerPoint file as a PDF, one page per slide (hidden slides left out). */

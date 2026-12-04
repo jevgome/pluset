@@ -74,6 +74,8 @@ function renderBlock(b: Block, section: Section): HTMLElement {
     case 'text':
       return richEl(b.body, 'zy-text');
     case 'container':
+      // Slides follow one another like pages in a PDF reader: no box or header.
+      if (b.variant === 'Slide') return h('section', { class: 'zy-slide', 'aria-label': [b.label, b.caption].filter(Boolean).join(': ') }, richEl(b.body));
       return h(
         'section',
         { class: `zy-container zy-container--${b.variant.toLowerCase().replace(/\W+/g, '-')}`, ...(b.anchor ? { id: b.anchor } : {}) },

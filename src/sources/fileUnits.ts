@@ -44,6 +44,27 @@ class Blocks {
     this.figureAt(url, label, caption);
   }
 
+  /**
+   * A drawn slide (or page): shown one after another like a PDF reader, with `extra` (its
+   * speaker notes and text) right under it. The AI sees the image like a figure.
+   */
+  async slide(blob: Blob, label: string, caption: string, extra: string): Promise<void> {
+    const url = await putAsset(this.space, blob);
+    this.assets.push(url);
+    const id = `img-${this.id}`;
+    const image: ImageRef = { id, url, alt: caption ? `${label}: ${caption}` : label };
+    this.list.push({
+      kind: 'container',
+      id: this.id++,
+      caption,
+      activityType: null,
+      variant: 'Slide',
+      label,
+      anchor: null,
+      body: { html: `<img data-zy-image="${escape(id)}" src="${escape(url)}" alt="${escape(image.alt)}">${extra}`, images: [image] },
+    });
+  }
+
   /** A figure for an image already in the asset store. */
   figureAt(url: string, label: string, caption: string): void {
     const id = `img-${this.id}`;
@@ -253,17 +274,27 @@ async function pptxContent(file: File, b: Blocks, onProgress: (m: string) => voi
     const paras = pptxParagraphs(xml);
     const slideRels = rels(await zip.text(path.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels')));
     const heading = paras[0] && paras[0].length < 100 ? paras[0] : '';
-    b.html(`<h3>Slide ${i + 1}${heading ? `: ${escape(heading)}` : ''}</h3>`);
     const rest = paras.slice(heading ? 1 : 0).map((p) => `<p>${escape(p).replace(/\n/g, '<br>')}</p>`).join('\n');
+
+    // Speaker notes often carry the explanation the slide only hints at.
+    const notesTarget = [...slideRels.values()].find((t) => /notesSlide/.test(t));
+    const notes = notesTarget ? await zip.text(resolvePath(path, notesTarget)) : null;
+    const noteParas = notes ? pptxParagraphs(notes).filter((p) => !/^\d+$/.test(p)) : [];
+    const notesHtml = noteParas.length ? noteParas.map(escape).join('<br>') : '';
+
     const drawn = doc && page <= doc.numPages ? (await pdfPage(doc, page)).image : null;
     if (drawn) {
-      await b.figure(drawn, `Slide ${i + 1}`, heading);
-      if (rest) b.html(`<details><summary>Slide text</summary>${rest}</details>`);
-    } else b.html(rest);
+      // The slide as it looks, its notes under it, and its text (for search and the AI) folded away.
+      const text = paras.length ? `<details class="slide-text"><summary>Slide text</summary>${paras.map((p) => `<p>${escape(p).replace(/\n/g, '<br>')}</p>`).join('')}</details>` : '';
+      await b.slide(drawn, `Slide ${i + 1}`, heading, (notesHtml ? `<div class="slide-notes"><b>Notes:</b> ${notesHtml}</div>` : '') + text);
+      continue;
+    }
 
-    // Pictures on the slide, in the order they're placed (already in the drawn slide).
+    b.html(`<h3>Slide ${i + 1}${heading ? `: ${escape(heading)}` : ''}</h3>`);
+    b.html(rest);
+    // Pictures on the slide, in the order they're placed.
     const seen = new Set<string>();
-    for (const m of drawn ? [] : xml.matchAll(/<a:blip\b[^>]*r:embed="([^"]+)"/g)) {
+    for (const m of xml.matchAll(/<a:blip\b[^>]*r:embed="([^"]+)"/g)) {
       const target = slideRels.get(m[1]!);
       if (!target) continue;
       const media = resolvePath(path, target);
@@ -273,12 +304,7 @@ async function pptxContent(file: File, b: Blocks, onProgress: (m: string) => voi
       const bytes = await zip.bytes(media);
       if (bytes && bytes.length > 2000) await b.figure(new Blob([bytes], { type: IMAGE_TYPES[ext] }), `Slide ${i + 1}`, heading);
     }
-
-    // Speaker notes often carry the explanation the slide only hints at.
-    const notesTarget = [...slideRels.values()].find((t) => /notesSlide/.test(t));
-    const notes = notesTarget ? await zip.text(resolvePath(path, notesTarget)) : null;
-    const noteParas = notes ? pptxParagraphs(notes).filter((p) => !/^\d+$/.test(p)) : [];
-    if (noteParas.length) b.html(`<blockquote><p><b>Speaker notes:</b> ${noteParas.map(escape).join('<br>')}</p></blockquote>`);
+    if (notesHtml) b.html(`<blockquote><p><b>Speaker notes:</b> ${notesHtml}</p></blockquote>`);
   }
   return docTitle || null;
 }

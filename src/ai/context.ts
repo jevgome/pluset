@@ -67,7 +67,7 @@ async function blockText(b: Block, section: Section, example: ExampleMaker | nul
     case 'container': {
       if (b.variant === 'Video') return '';
       const title = [b.label ? `${b.variant} ${b.label}` : b.variant, b.caption && plain(b.caption)].filter(Boolean).join(': ');
-      if (b.variant === 'Figure' || b.variant === 'Table') {
+      if (b.variant === 'Figure' || b.variant === 'Table' || b.variant === 'Slide') {
         b.body.images.forEach((img, i) => {
           if (img.url) {
             images.push({
