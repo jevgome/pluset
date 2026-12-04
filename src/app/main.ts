@@ -51,6 +51,8 @@ const summarizeBtn = $<HTMLButtonElement>('summarize');
 /** The class shown in the sidebar. */
 let space: Space | null = null;
 let openUnit: string | null = null;
+/** The open item's key (class/item) while its reading position is being tracked. */
+let positionKey: string | null = null;
 /** Units ticked in the library (labels within the current class). */
 const selected = new Set<string>();
 /** The open cheat sheet panel, told when the ticked items change. */
@@ -69,6 +71,7 @@ function log(text: string, tone: 'ok' | 'error' | 'info' = 'info') {
 /** A fresh panel in the viewer (closing whatever was open there). */
 function viewerPanel(): HTMLElement {
   openUnit = null;
+  positionKey = null;
   viewer.scrollTop = 0;
   const el = h('div', { class: 'zy-section' });
   viewer.replaceChildren(el);
@@ -77,6 +80,7 @@ function viewerPanel(): HTMLElement {
 
 function showEmpty() {
   openUnit = null;
+  positionKey = null;
   viewer.replaceChildren(
     h(
       'div',
@@ -350,20 +354,64 @@ async function refreshLibrary() {
   }
 }
 
+/* ---------- Reading position ---------- */
+
+// Where each item was scrolled to, so it reopens there (kept across reloads).
+const POSITIONS_KEY = 'pluset:positions';
+const positions: Record<string, number> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(POSITIONS_KEY) ?? '{}') as Record<string, number>;
+  } catch {
+    return {};
+  }
+})();
+let savePositions: ReturnType<typeof setTimeout> | undefined;
+viewer.addEventListener(
+  'scroll',
+  () => {
+    if (!positionKey) return;
+    delete positions[positionKey];
+    positions[positionKey] = Math.round(viewer.scrollTop); // most recent last
+    clearTimeout(savePositions);
+    savePositions = setTimeout(() => {
+      const keys = Object.keys(positions);
+      for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete positions[k];
+      localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions));
+    }, 300);
+  },
+  { passive: true },
+);
+
 let opening = 0;
 async function openSection(m: UnitMeta) {
   const ticket = ++opening;
   try {
     const section = await loadUnit(m.space, m.unit);
     if (!section) throw new Error('It’s missing from storage.');
-    // Build it off screen and load its images first, so it appears whole instead of flickering.
+    const key = `${m.space}/${m.unit}`;
+    const top = positions[key] ?? 0;
+    // Lay it out unseen first, and get ready only the images that will be on screen at its
+    // reading position (briefly), so it appears whole instead of flickering. The rest load after.
     const parts = [renderSection(section), aiSectionPanel(section)];
-    const staging = h('div', {}, ...parts);
-    await readyImages(staging);
+    const staging = h('div', { class: 'viewer-staging', 'aria-hidden': 'true' }, ...parts);
+    const pad = getComputedStyle(viewer);
+    staging.style.width = `${viewer.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)}px`;
+    viewer.append(staging);
+    const origin = staging.getBoundingClientRect().top - parseFloat(pad.paddingTop);
+    const from = top - 200;
+    const to = top + viewer.clientHeight + 200;
+    const visible = [...staging.querySelectorAll<HTMLImageElement>('img')].filter((img) => {
+      const r = img.getBoundingClientRect();
+      return r.bottom - origin >= from && r.top - origin <= to;
+    });
+    await readyImages(visible.slice(0, 8));
+    staging.remove();
     if (ticket !== opening) return; // another item was opened meanwhile
+    positionKey = null;
     openUnit = m.unit;
     viewer.replaceChildren(...parts);
-    viewer.scrollTop = 0;
+    viewer.scrollTop = top;
+    positionKey = key;
   } catch (e) {
     if (ticket !== opening) return;
     viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `Couldn't open this item: ${errorMessage(e)}`));

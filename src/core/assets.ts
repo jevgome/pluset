@@ -70,23 +70,22 @@ export function displayUrl(url: string): Promise<string> {
 }
 
 /**
- * Gets `root`'s stored images ready before it's shown (so they don't pop in after it): points
- * them at their images and waits until the first few are decoded, at most `maxWait` ms.
+ * Gets these stored images ready to show (so they don't pop in): points them at their images and
+ * waits until they're decoded, at most `maxWait` ms.
  */
-export async function readyImages(root: ParentNode, maxWait = 1500): Promise<void> {
-  const imgs = [...root.querySelectorAll<HTMLImageElement>('img[src^="asset:"]')];
-  await Promise.all(
+export async function readyImages(imgs: HTMLImageElement[], maxWait = 400): Promise<void> {
+  const ready = Promise.all(
     imgs.map(async (img) => {
-      const src = img.getAttribute('src')!;
+      const src = img.dataset.asset ?? img.getAttribute('src') ?? '';
+      if (!isAssetUrl(src)) return img.decode().catch(() => {});
       img.dataset.asset = src;
       const url = await displayUrl(src);
-      if (url) img.src = url;
-      else img.removeAttribute('src');
+      if (!url) return;
+      if (img.src !== url) img.src = url;
+      await img.decode().catch(() => {});
     }),
   );
-  // The first images are the ones on screen; later ones load as they scroll in.
-  const decoded = Promise.all(imgs.slice(0, 12).map((img) => img.decode().catch(() => {})));
-  await Promise.race([decoded, new Promise((r) => setTimeout(r, maxWait))]);
+  await Promise.race([ready, new Promise((r) => setTimeout(r, maxWait))]);
 }
 
 /**
@@ -100,7 +99,7 @@ export function watchAssetImages(root: Node = document.documentElement): void {
     img.dataset.asset = src;
     img.removeAttribute('src');
     void displayUrl(src).then((u) => {
-      if (u) img.src = u;
+      if (u && img.src !== u) img.src = u; // readyImages may have set it already
     });
   };
   const scan = (n: Node) => {
