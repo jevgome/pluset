@@ -11,6 +11,13 @@ import type { AskCapture, AskMessage, AskQuestion, AskResponse, AskTurn, Capture
 const HOST_CLASS = 'pluset-ask';
 const IGNORE = `.${HOST_CLASS}, .pluset-answer`;
 
+/** A bright yellow crosshair with a dark outline, so it stays visible on the dimmed page and on light areas alike. */
+const CROSSHAIR = (() => {
+  const lines = 'M16 2v11M16 19v11M2 16h11M19 16h11';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path d="${lines}" stroke="#000" stroke-width="4" stroke-linecap="round"/><path d="${lines}" stroke="#ffd43b" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="16" r="2" fill="#ffd43b" stroke="#000"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16, crosshair`;
+})();
+
 const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
@@ -19,7 +26,7 @@ const CSS = `
   background: #3b5bdb; color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .launch:hover { background: #364fc7; }
 .launch kbd { font: 500 11px/1 system-ui, sans-serif; opacity: .8; }
-.layer { position: fixed; inset: 0; z-index: 2147483600; cursor: crosshair; background: rgba(0,0,0,.25); }
+.layer { position: fixed; inset: 0; z-index: 2147483600; cursor: ${CROSSHAIR}; background: rgba(0,0,0,.25); }
 .layer.dragging { background: transparent; }
 .box { position: fixed; border: 2px solid #4dabf7; box-shadow: 0 0 0 99999px rgba(0,0,0,.35); pointer-events: none; }
 .tip { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483601; pointer-events: none;
