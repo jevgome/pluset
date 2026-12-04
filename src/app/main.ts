@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import './styles.css';
 
 import { listAiProblems } from '../ai/store';
-import { watchAssetImages } from '../core/assets';
+import { readyImages, watchAssetImages } from '../core/assets';
 import { ensureMigrated } from '../core/migrate';
 import { titleAddsToLabel, type Section } from '../core/model';
 import type { SessionOrder } from '../core/progress';
@@ -350,14 +350,22 @@ async function refreshLibrary() {
   }
 }
 
+let opening = 0;
 async function openSection(m: UnitMeta) {
+  const ticket = ++opening;
   try {
     const section = await loadUnit(m.space, m.unit);
     if (!section) throw new Error('It’s missing from storage.');
+    // Build it off screen and load its images first, so it appears whole instead of flickering.
+    const parts = [renderSection(section), aiSectionPanel(section)];
+    const staging = h('div', {}, ...parts);
+    await readyImages(staging);
+    if (ticket !== opening) return; // another item was opened meanwhile
     openUnit = m.unit;
-    viewer.replaceChildren(renderSection(section), aiSectionPanel(section));
+    viewer.replaceChildren(...parts);
     viewer.scrollTop = 0;
   } catch (e) {
+    if (ticket !== opening) return;
     viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `Couldn't open this item: ${errorMessage(e)}`));
   }
   await refreshLibrary();

@@ -43,7 +43,7 @@ class Blocks {
   async figure(blob: Blob, label: string, caption: string): Promise<void> {
     const url = await putAsset(this.space, blob);
     this.assets.push(url);
-    this.figureAt(url, label, caption);
+    this.figureAt(url, label, caption, await sizeAttrs(blob));
   }
 
   /**
@@ -63,12 +63,12 @@ class Blocks {
       variant: 'Slide',
       label,
       anchor: null,
-      body: { html: `<img data-zy-image="${escape(id)}" src="${escape(url)}" alt="${escape(image.alt)}">${extra}`, images: [image] },
+      body: { html: `<img data-zy-image="${escape(id)}" src="${escape(url)}" alt="${escape(image.alt)}"${await sizeAttrs(blob)}>${extra}`, images: [image] },
     });
   }
 
   /** A figure for an image already in the asset store. */
-  figureAt(url: string, label: string, caption: string): void {
+  figureAt(url: string, label: string, caption: string, size = ''): void {
     const id = `img-${this.id}`;
     const image: ImageRef = { id, url, alt: caption || label };
     this.list.push({
@@ -79,9 +79,18 @@ class Blocks {
       variant: 'Figure',
       label,
       anchor: null,
-      body: { html: `<img data-zy-image="${escape(id)}" src="${escape(url)}" alt="${escape(image.alt)}">`, images: [image] },
+      body: { html: `<img data-zy-image="${escape(id)}" src="${escape(url)}" alt="${escape(image.alt)}"${size}>`, images: [image] },
     });
   }
+}
+
+/** ` width="…" height="…"` for an image, so the page keeps its space before it loads. */
+async function sizeAttrs(blob: Blob): Promise<string> {
+  const bmp = await createImageBitmap(blob).catch(() => null);
+  if (!bmp) return '';
+  const attrs = ` width="${bmp.width}" height="${bmp.height}"`;
+  bmp.close();
+  return attrs;
 }
 
 const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');

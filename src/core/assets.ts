@@ -70,6 +70,26 @@ export function displayUrl(url: string): Promise<string> {
 }
 
 /**
+ * Gets `root`'s stored images ready before it's shown (so they don't pop in after it): points
+ * them at their images and waits until the first few are decoded, at most `maxWait` ms.
+ */
+export async function readyImages(root: ParentNode, maxWait = 1500): Promise<void> {
+  const imgs = [...root.querySelectorAll<HTMLImageElement>('img[src^="asset:"]')];
+  await Promise.all(
+    imgs.map(async (img) => {
+      const src = img.getAttribute('src')!;
+      img.dataset.asset = src;
+      const url = await displayUrl(src);
+      if (url) img.src = url;
+      else img.removeAttribute('src');
+    }),
+  );
+  // The first images are the ones on screen; later ones load as they scroll in.
+  const decoded = Promise.all(imgs.slice(0, 12).map((img) => img.decode().catch(() => {})));
+  await Promise.race([decoded, new Promise((r) => setTimeout(r, maxWait))]);
+}
+
+/**
  * Makes every <img> whose src is an "asset:" URL show the stored image, now and as
  * content is added later (one observer covers the viewer, summaries, practice...).
  */
