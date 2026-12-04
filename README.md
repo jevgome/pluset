@@ -106,10 +106,16 @@ Open **AI settings** at the bottom of the sidebar and choose a provider:
   1. In the project folder run `npm run helper` and keep that terminal open.
   2. Copy the token it prints into **Helper token** and click **Test connection**.
 
+  On Windows with WSL, `npm run helper:install` runs the helper in the background instead: it
+  starts at login with no window, restarts after updates and if it stops, and logs to
+  `~/.cache/pluset/helper.log`. `npm run helper:status` shows whether it's running and its token;
+  `npm run helper:uninstall` turns it off.
+
   The helper listens only on this computer, accepts only requests with the token, refuses
   requests from web pages, and runs Claude Code with no tools (it can only return text).
   Usage counts toward your plan's limits. Figure images, PDFs and screenshots are passed to Claude
-  Code too (helper version 3 or later; restart `npm run helper` after updating).
+  Code too (helper version 3 or later; restart `npm run helper` after updating, unless it runs in
+  the background).
 - **Claude API (API key)** — pay-as-you-go API access, billed separately from subscriptions.
   The key is stored only in this browser and sent only to Anthropic.
 
@@ -120,7 +126,8 @@ Two more settings trade thoroughness and speed:
   or budget, but may miss details.
 - **Sections at once**: how many section summaries are written at the same time (1 to 3). Total
   usage is the same; the batch just finishes sooner, with a higher chance of hitting a rate limit.
-  With Claude Code, restart `npm run helper` after updating so the helper accepts parallel runs.
+  With Claude Code, restart `npm run helper` after updating (a background helper restarts itself)
+  so the helper accepts parallel runs.
 
 Then either open a section and use **Generate with AI** at the end of it, or tick several
 sections in the library and click **Generate AI problems**. Each run:

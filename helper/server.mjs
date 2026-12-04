@@ -1,6 +1,7 @@
 // Pluset helper: lets the extension use Claude Code (and your Claude plan) instead of an API key.
 //
 //   npm run helper            start it (keep the terminal open)
+//   npm run helper:install    or run it in the background from Windows login (WSL)
 //
 // It listens only on this computer (127.0.0.1) and only accepts requests carrying the token
 // it prints at startup, which you paste into Pluset's AI settings once. Requests from web
@@ -235,7 +236,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     );
   });
   server.on('error', (e) => {
-    console.error(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Is the helper already running?` : e.message);
+    console.error(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Is the helper already running (maybe in the background: "npm run helper:status")?` : e.message);
     process.exit(1);
   });
 }

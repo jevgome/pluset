@@ -11,7 +11,11 @@
     "typecheck": "tsc --noEmit",
     "pretest": "node scripts/check-node.cjs",
     "test": "vitest run",
-    "helper": "node helper/server.mjs"
+    "helper": "node helper/server.mjs",
+    "helper:install": "node scripts/check-node.cjs && node scripts/helper-service.mjs install",
+    "helper:uninstall": "node scripts/check-node.cjs && node scripts/helper-service.mjs uninstall",
+    "helper:status": "node scripts/check-node.cjs && node scripts/helper-service.mjs status",
+    "helper:stop": "node scripts/check-node.cjs && node scripts/helper-service.mjs stop"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

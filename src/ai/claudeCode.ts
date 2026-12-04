@@ -28,7 +28,7 @@ async function call(opts: ClaudeCodeOptions, path: string, init: RequestInit = {
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw new AiError('cancelled', 'Cancelled.');
-    throw new AiError('network', 'Couldn’t reach the Pluset helper. Start it with "npm run helper" in the project folder.');
+    throw new AiError('network', 'Couldn’t reach the Pluset helper. Start it with "npm run helper" in the project folder, or have it start with Windows: "npm run helper:install".');
   }
 }
 
@@ -58,7 +58,7 @@ function requireFeature(opts: ClaudeCodeOptions, feature: 'images' | 'stream', m
     check = (async () => {
       const res = await call(opts, '/health');
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (res.ok && !body[feature]) throw new AiError('other', `The Pluset helper is out of date and ${missing}. Stop it and run "npm run helper" again.`);
+      if (res.ok && !body[feature]) throw new AiError('other', `The Pluset helper is out of date and ${missing}. Stop it and run "npm run helper" again (one set up with "npm run helper:install" restarts itself within seconds).`);
     })();
     check.catch(() => featureChecked.delete(key));
     featureChecked.set(key, check);

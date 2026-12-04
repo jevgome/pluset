@@ -57,8 +57,8 @@ export const PROVIDERS: ProviderMeta[] = [
     label: 'Claude Code (your Claude plan)',
     models: CLAUDE_CODE_MODELS,
     keyLabel: 'Helper token',
-    keyHint: 'printed by "npm run helper"',
-    help: 'Uses your Claude subscription through Claude Code, no API key needed. Run "npm run helper" in the project folder and keep it open while generating.',
+    keyHint: 'printed by "npm run helper" (or "npm run helper:status")',
+    help: 'Uses your Claude subscription through Claude Code, no API key needed. Run "npm run helper" in the project folder and keep it open while generating, or "npm run helper:install" to run it in the background from Windows login.',
     helpUrl: null,
   },
   {
