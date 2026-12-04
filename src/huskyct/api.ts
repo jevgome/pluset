@@ -44,6 +44,8 @@ async function request(ref: CourseRef, path: string, signal?: AbortSignal): Prom
   if (r.status === 401) throw new HuskyAuthError();
   if (r.status === 403) throw Object.assign(new Error('HuskyCT says you don’t have access to this.'), { forbidden: true });
   if (r.status === 404) throw new HuskyNotFoundError('Not found on HuskyCT.');
+  // e.g. "The Content Item does not support file attachments" (Ultra documents)
+  if (r.status === 400) throw Object.assign(new Error('HuskyCT doesn’t support this here.'), { unsupported: true });
   if (!r.ok) throw new Error(`HuskyCT answered ${r.status}.`);
   return r;
 }
@@ -85,7 +87,9 @@ export interface BbContent {
   title?: string;
   hasChildren?: boolean;
   modified?: string;
-  contentHandler?: { id?: string };
+  contentHandler?: { id?: string; /** An Ultra document: shown as a page, though stored as a folder. */ isBbPage?: boolean };
+  /** HTML; Ultra documents embed their files in it as links. */
+  body?: string;
   availability?: { available?: string };
 }
 
@@ -94,7 +98,10 @@ export interface CourseNode {
   title: string;
   /** Titles of the folders it's in, outermost first. */
   path: string[];
+  /** Has content inside it (folders, modules, and Ultra documents). */
   folder: boolean;
+  /** An Ultra document page: walked like a folder, but not offered as a folder to leave out. */
+  page: boolean;
   content: BbContent;
 }
 
@@ -113,16 +120,27 @@ export async function walkCourse(ref: CourseRef, opts: { skip?: Set<string>; sig
   const errors: string[] = [];
   let complete = true;
   const base = `${API}/v1/courses/${ref.courseId}/contents`;
-  const visit = async (items: BbContent[], path: string[], depth: number) => {
+  // An Ultra document is a folder (isBbPage) holding one hidden "ultraDocumentBody" item with
+  // its text and files; that item takes the page's title, and the page doesn't add to the path.
+  const visit = async (items: BbContent[], path: string[], depth: number, page?: string) => {
     for (const c of items) {
       if (opts.signal?.aborted) return;
       if (c.availability?.available === 'No') continue; // hidden from students
-      const node: CourseNode = { id: c.id, title: (c.title ?? '').trim() || 'Untitled', path, folder: isFolder(c), content: c };
+      const title = (c.title ?? '').trim();
+      const node: CourseNode = {
+        id: c.id,
+        title: page && (!title || title === 'ultraDocumentBody') ? page : title || 'Untitled',
+        path,
+        folder: isFolder(c),
+        page: !!c.contentHandler?.isBbPage,
+        content: c,
+      };
       nodes.push(node);
       if (!node.folder || opts.skip?.has(c.id) || depth >= 8 || nodes.length > 3000) continue;
-      opts.onFolder?.(node.title);
+      if (!node.page) opts.onFolder?.(node.title);
       try {
-        await visit(await getAll<BbContent>(ref, `${base}/${c.id}/children?limit=200`, opts.signal), [...path, node.title], depth + 1);
+        const children = await getAll<BbContent>(ref, `${base}/${c.id}/children?limit=200`, opts.signal);
+        await visit(children, node.page ? path : [...path, node.title], depth + 1, node.page ? node.title : undefined);
       } catch (e) {
         if (e instanceof HuskyAuthError) throw e;
         complete = false;
@@ -135,10 +153,12 @@ export async function walkCourse(ref: CourseRef, opts: { skip?: Set<string>; sig
 }
 
 export interface CourseFile {
-  /** Stable key: content ID + attachment ID. */
+  /** Stable key: content ID + attachment ID (or the embedded file's xid). */
   key: string;
   contentId: string;
   attachmentId: string;
+  /** For a file embedded in an Ultra document: its link on HuskyCT. */
+  url?: string;
   fileName: string;
   /** Changes when the instructor edits or replaces it. */
   version: string;
@@ -146,14 +166,78 @@ export interface CourseFile {
   itemTitle: string;
 }
 
-/** The files attached to the course's items (not in skipped folders). */
+const decodeEntities = (t: string) =>
+  t.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const attr = (tag: string, name: string) => {
+  const m = new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i').exec(tag);
+  return m ? decodeEntities(m[2] ?? m[3] ?? '') : null;
+};
+
+export interface EmbeddedFile {
+  /** Stable for the uploaded file: Blackboard's xid ("xid-201573049_1"). */
+  id: string;
+  fileName: string;
+  url: string;
+}
+
+/**
+ * Files embedded in an Ultra document's HTML: links carrying `data-bbfile` (name, type) that
+ * point at HuskyCT's file store. Images and videos shown in the page are left out.
+ */
+export function embeddedFiles(html: string, host: string): EmbeddedFile[] {
+  const out: EmbeddedFile[] = [];
+  const seen = new Set<string>();
+  for (const [tag] of html.matchAll(/<a\b[^>]*>/gi)) {
+    const meta = attr(tag, 'data-bbfile');
+    if (meta === null) continue;
+    let info: { linkName?: string; displayName?: string; mimeType?: string; resourceUrl?: string } = {};
+    try {
+      info = JSON.parse(meta);
+    } catch {
+      /* use the link alone */
+    }
+    if (/^(image|video|audio)\//.test(info.mimeType ?? '')) continue;
+    let url: URL;
+    try {
+      url = new URL(attr(tag, 'href') || info.resourceUrl || '', host);
+    } catch {
+      continue;
+    }
+    if (url.origin !== host || !url.pathname.startsWith('/bbcswebdav/')) continue;
+    const id = /xid-[\d_]+/.exec(url.pathname)?.[0] ?? url.pathname;
+    const fileName = (info.linkName || info.displayName || decodeURIComponent(url.pathname.split('/').pop() ?? '')).trim();
+    if (!fileName || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, fileName, url: url.href });
+  }
+  return out;
+}
+
+/** The files attached to the course's items or embedded in its Ultra documents (not in skipped folders). */
 export async function courseFiles(ref: CourseRef, nodes: CourseNode[], signal?: AbortSignal): Promise<{ files: CourseFile[]; complete: boolean }> {
   let complete = true;
   const items = nodes.filter((n) => !n.folder && FILE_HANDLERS.test(n.content.contentHandler?.id ?? ''));
   const lists = await mapLimited(items, 4, async (n) => {
     if (signal?.aborted) return [];
     try {
-      const atts = await getAll<{ id: string; fileName?: string }>(ref, `${API}/v1/courses/${ref.courseId}/contents/${n.id}/attachments`, signal);
+      // Ultra documents: files are links in the body (attachments aren't supported there).
+      const body = n.content.body ?? (/x-bb-document$/.test(n.content.contentHandler?.id ?? '') ? (await getJson<BbContent>(ref, `${API}/v1/courses/${ref.courseId}/contents/${n.id}`, signal)).body : undefined);
+      const embedded: CourseFile[] = embeddedFiles(body ?? '', ref.host).map((e) => ({
+        key: `${n.id}/${e.id}`,
+        contentId: n.id,
+        attachmentId: e.id,
+        url: e.url,
+        fileName: e.fileName,
+        // A replaced file gets a new xid; editing the page's text doesn't change it.
+        version: `${e.id}|${e.fileName}`,
+        path: n.path,
+        itemTitle: n.title,
+      }));
+      if (n.content.title === 'ultraDocumentBody' || embedded.length) return embedded;
+      const atts = await getAll<{ id: string; fileName?: string }>(ref, `${API}/v1/courses/${ref.courseId}/contents/${n.id}/attachments`, signal).catch((e) => {
+        if ((e as { unsupported?: boolean }).unsupported) return [];
+        throw e;
+      });
       return atts.map((a) => ({
         key: `${n.id}/${a.id}`,
         contentId: n.id,
@@ -173,7 +257,10 @@ export async function courseFiles(ref: CourseRef, nodes: CourseNode[], signal?: 
 }
 
 export async function downloadFile(ref: CourseRef, f: CourseFile, signal?: AbortSignal): Promise<File> {
-  const r = await request(ref, `${API}/v1/courses/${ref.courseId}/contents/${f.contentId}/attachments/${f.attachmentId}/download`, signal);
+  // Embedded files: their own link, which must be on the course's HuskyCT host.
+  const path = f.url ? new URL(f.url) : null;
+  if (path && path.origin !== ref.host) throw new Error('That file link isn’t on HuskyCT.');
+  const r = await request(ref, path ? path.pathname + path.search : `${API}/v1/courses/${ref.courseId}/contents/${f.contentId}/attachments/${f.attachmentId}/download`, signal);
   const blob = await r.blob();
   if ((r.headers.get('content-type') ?? '').includes('text/html') && !/\.html?$/i.test(f.fileName)) throw new HuskyAuthError();
   return new File([blob], f.fileName, { type: blob.type });

@@ -153,7 +153,7 @@ function huskyForm(config: HuskyConfig, onChange: (c: HuskyConfig) => void): HTM
       const name = await courseName(ref);
       const { nodes, complete } = await walkCourse(ref, { onFolder: (t) => say(`Reading ${t}…`) });
       if (name) set({ courseName: name });
-      const folders = nodes.filter((n) => n.folder);
+      const folders = nodes.filter((n) => n.folder && !n.page);
       say(`${name ? `${name}: ` : ''}${folders.length} folder${folders.length === 1 ? '' : 's'}${complete ? '' : ' (some couldn’t be opened)'}. Files in ticked folders are synced.`, 'ok');
       tree.replaceChildren(folderPicker(nodes));
     } catch (e) {
@@ -164,8 +164,9 @@ function huskyForm(config: HuskyConfig, onChange: (c: HuskyConfig) => void): HTM
   }
 
   function folderPicker(nodes: CourseNode[]): HTMLElement {
-    const folders = nodes.filter((n) => n.folder);
-    const top = nodes.filter((n) => !n.path.length && !n.folder).length;
+    // Ultra document pages are stored as folders, but they're pages: not offered here.
+    const folders = nodes.filter((n) => n.folder && !n.page);
+    const top = nodes.filter((n) => !n.path.length && (!n.folder || n.page)).length;
     if (!folders.length) return h('p', { class: 'hint' }, 'This course has no folders; every file in it is synced.');
     const skip = new Set(c.skip);
     // Each folder's ancestors, by ID, to tick and untick whole branches.
