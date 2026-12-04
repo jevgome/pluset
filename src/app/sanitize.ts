@@ -6,7 +6,7 @@ const HTML_TAGS = new Set([
   'p', 'br', 'div', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'sub', 'sup', 'small', 'mark',
   'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
   'caption', 'colgroup', 'col', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'img', 'figure',
-  'figcaption', 'blockquote', 'pre', 'code', 'hr',
+  'figcaption', 'blockquote', 'pre', 'code', 'hr', 'details', 'summary',
 ]);
 
 const MATHML_TAGS = new Set([

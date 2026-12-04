@@ -6,6 +6,7 @@
 import { h } from '../app/dom';
 import { courseFiles, courseFromOpenTab, courseName, downloadFile, HuskyAuthError, parseCourseLink, walkCourse, type CourseNode, type CourseRef } from '../huskyct/api';
 import { fileToUnit } from './fileUnits';
+import { slideMode } from './slideRender';
 import { DOC_EXT } from './indexNote';
 import type { SourceAdapter, SyncResult } from './types';
 import { syncUnits, type SyncItem } from './unitSync';
@@ -37,10 +38,12 @@ async function syncCourse(space: string, sourceId: string, c: HuskyConfig, onPro
   const listed = await courseFiles(ref, tree.nodes, signal);
   const readable = listed.files.filter((f) => DOC_EXT.test(f.fileName));
   const other = listed.files.filter((f) => !DOC_EXT.test(f.fileName));
+  // PowerPoint: also how it would be shown, so slides imported as text are redone once they can be drawn.
+  const mode = readable.some((f) => /\.pptx$/i.test(f.fileName)) ? await slideMode() : null;
   const items: SyncItem[] = readable.map((f) => ({
     key: f.key,
     prepare: async () => ({
-      version: f.version,
+      version: /\.pptx$/i.test(f.fileName) ? `${f.version}|${mode}` : f.version,
       label: baseName(f.fileName),
       build: async () => {
         onProgress(`Downloading ${f.fileName}…`);

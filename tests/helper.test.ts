@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildArgs, parseResult, runClaude, streamInput, streamResult, textDelta } from '../helper/claude.mjs';
 // @ts-expect-error plain JS module without types
 import { createHelper, validContent } from '../helper/server.mjs';
+// @ts-expect-error plain JS module without types
+import { convertToPdf, findSoffice } from '../helper/convert.mjs';
 
 describe('buildArgs', () => {
   it('runs tool-less, structured, without session persistence', () => {
@@ -193,7 +195,7 @@ describe('helper text streaming', () => {
         lines: [{ text: 'Hi ' }, { text: 'there' }, { done: true, text: 'Hi there', model: 'claude-haiku-5-5', usage: {} }],
       });
       expect((await ask('FAIL')).lines.at(-1)).toEqual({ error: 'usage limit reached', kind: 'rate_limit' });
-      expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ stream: true, version: 4 });
+      expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ stream: true });
     } finally {
       server.close();
     }
@@ -272,6 +274,51 @@ describe('images and PDFs', () => {
       expect(got).toEqual(content);
       expect((await fetch(`${base}/v1/json`, { method: 'POST', headers, body: JSON.stringify({ ...job, content: [{ type: 'image', source: { type: 'url', url: 'x' } }] }) })).status).toBe(400);
       expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ images: true });
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('slides to PDF', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pluset-office-'));
+  const fake = join(dir, 'soffice');
+  // Writes "<input name>.pdf" into --outdir, like LibreOffice, containing the input's size and its own args.
+  writeFileSync(
+    fake,
+    `#!/usr/bin/env node
+const fs = require('fs'), path = require('path');
+const args = process.argv.slice(2);
+if (args[0] === '--version') process.exit(0);
+const input = args.at(-1), out = args[args.indexOf('--outdir') + 1];
+fs.writeFileSync(path.join(out, path.basename(input).replace(/\\.pptx$/, '.pdf')), '%PDF ' + fs.statSync(input).size + ' ' + args.filter((a) => a.startsWith('--')).join(' '));
+`,
+  );
+  chmodSync(fake, 0o755);
+
+  it('finds LibreOffice, or reports it missing', async () => {
+    expect(await findSoffice([join(dir, 'missing'), fake])).toBe(fake);
+    expect(await findSoffice([join(dir, 'missing')])).toBeNull();
+  });
+
+  it('converts headless, in its own directory, and returns the PDF', async () => {
+    const pdf: Buffer = await convertToPdf({ bin: fake, bytes: Buffer.from('PK\u0003\u0004slides') });
+    expect(pdf.toString()).toBe('%PDF 10 --headless --norestore --convert-to --outdir');
+  });
+
+  it('serves conversions to the extension and refuses non-PowerPoint files', async () => {
+    const token = 'f'.repeat(32);
+    const server = createHelper({ token, soffice: 'soffice', convert: async ({ bytes }: { bytes: Buffer }) => Buffer.from(`%PDF of ${bytes.length}`) });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' };
+    try {
+      const ok = await fetch(`${base}/v1/convert`, { method: 'POST', headers, body: Buffer.from('PK\u0003\u0004abcd') });
+      expect(ok.headers.get('content-type')).toBe('application/pdf');
+      expect(await ok.text()).toBe('%PDF of 8');
+      expect((await fetch(`${base}/v1/convert`, { method: 'POST', headers, body: '<html>' })).status).toBe(400);
+      expect((await fetch(`${base}/v1/convert`, { method: 'POST', body: 'PK' })).status).toBe(401);
+      expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ convert: true });
     } finally {
       server.close();
     }

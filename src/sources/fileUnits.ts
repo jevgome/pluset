@@ -8,6 +8,7 @@ import { putAsset } from '../core/assets';
 import type { Block, ImageRef, Section } from '../core/model';
 import { readZip } from '../core/zip';
 import { markdownImageRefs, markdownTitle, markdownToHtml } from './markdown';
+import { pptxToPdf, slideConverter } from './slideRender';
 
 export const FILE_ACCEPT = '.pdf,.pptx,.docx,.md,.markdown,.txt,.text,.tex,.png,.jpg,.jpeg,.gif,.webp,.json';
 
@@ -133,45 +134,57 @@ async function markdownBlocks(md: string, b: Blocks, resolveImage?: ImageResolve
 
 /* ---------- PDF: each page's text, plus an image of the page ---------- */
 
-async function pdfBlocks(file: File, b: Blocks, onProgress: (m: string) => void): Promise<void> {
+type PdfDoc = import('pdfjs-dist').PDFDocumentProxy;
+
+/** Opens a PDF for `fn`, and closes it after. */
+async function withPdf<T>(data: ArrayBuffer, fn: (doc: PdfDoc) => Promise<T>): Promise<T> {
   const pdfjs = await import('pdfjs-dist');
   pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
-  const doc = await task.promise;
+  const task = pdfjs.getDocument({ data: new Uint8Array(data) });
   try {
-    for (let n = 1; n <= doc.numPages; n++) {
-      onProgress(`${file.name}: page ${n} of ${doc.numPages}`);
-      const page = await doc.getPage(n);
-      const content = await page.getTextContent();
-      const lines: string[] = [];
-      let line = '';
-      for (const item of content.items) {
-        if (!('str' in item)) continue;
-        line += item.str;
-        if (item.hasEOL) {
-          lines.push(line.trim());
-          line = '';
-        }
-      }
-      if (line.trim()) lines.push(line.trim());
-      const text = lines.filter(Boolean);
-      // An image of the page keeps diagrams, plots and equations the text layer loses.
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: Math.min(2, 1400 / base.width) });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
-      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-      const heading = text[0] && text[0].length < 90 ? text[0] : '';
-      b.html(`<h3>Page ${n}${heading ? `: ${escape(heading)}` : ''}</h3>`);
-      if (blob) await b.figure(blob, `Page ${n}`, heading);
-      b.html(text.map((l) => `<p>${escape(l)}</p>`).join('\n'));
-      page.cleanup();
-    }
+    return await fn(await task.promise);
   } finally {
     await task.destroy();
   }
+}
+
+/** Page `n` as an image (keeps the diagrams, plots and equations its text loses), and its lines of text. */
+async function pdfPage(doc: PdfDoc, n: number): Promise<{ image: Blob | null; lines: string[] }> {
+  const page = await doc.getPage(n);
+  const content = await page.getTextContent();
+  const lines: string[] = [];
+  let line = '';
+  for (const item of content.items) {
+    if (!('str' in item)) continue;
+    line += item.str;
+    if (item.hasEOL) {
+      lines.push(line.trim());
+      line = '';
+    }
+  }
+  if (line.trim()) lines.push(line.trim());
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(2, 1400 / base.width) });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
+  const image = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+  page.cleanup();
+  return { image, lines: lines.filter(Boolean) };
+}
+
+async function pdfBlocks(file: File, b: Blocks, onProgress: (m: string) => void): Promise<void> {
+  await withPdf(await file.arrayBuffer(), async (doc) => {
+    for (let n = 1; n <= doc.numPages; n++) {
+      onProgress(`${file.name}: page ${n} of ${doc.numPages}`);
+      const { image, lines } = await pdfPage(doc, n);
+      const heading = lines[0] && lines[0].length < 90 ? lines[0] : '';
+      b.html(`<h3>Page ${n}${heading ? `: ${escape(heading)}` : ''}</h3>`);
+      if (image) await b.figure(image, `Page ${n}`, heading);
+      b.html(lines.map((l) => `<p>${escape(l)}</p>`).join('\n'));
+    }
+  });
 }
 
 /* ---------- PowerPoint: slide text, speaker notes and pictures, in slide order ---------- */
@@ -196,7 +209,25 @@ export function pptxParagraphs(xml: string): string[] {
     .filter(Boolean);
 }
 
+/**
+ * A PowerPoint file. With the helper's LibreOffice, each slide is shown as an image of the
+ * slide itself, with its text tucked under it (still read by search and the AI); otherwise
+ * as its text and the pictures on it.
+ */
 async function pptxBlocks(file: File, b: Blocks, onProgress: (m: string) => void): Promise<string | null> {
+  const converter = await slideConverter();
+  let pdf: ArrayBuffer | null = null;
+  if (converter) {
+    onProgress(`${file.name}: drawing the slides with LibreOffice…`);
+    pdf = await pptxToPdf(converter, file).catch((e) => {
+      onProgress(`${file.name}: couldn’t draw the slides (${e instanceof Error ? e.message : String(e)}); importing their text instead.`);
+      return null;
+    });
+  }
+  return pdf ? withPdf(pdf, (doc) => pptxContent(file, b, onProgress, doc)) : pptxContent(file, b, onProgress, null);
+}
+
+async function pptxContent(file: File, b: Blocks, onProgress: (m: string) => void, doc: PdfDoc | null): Promise<string | null> {
   const zip = readZip(await file.arrayBuffer());
   if (!zip) throw new Error(`${file.name} isn't a readable PowerPoint file.`);
   const presRels = rels(await zip.text('ppt/_rels/presentation.xml.rels'));
@@ -208,18 +239,31 @@ async function pptxBlocks(file: File, b: Blocks, onProgress: (m: string) => void
   const core = await zip.text('docProps/core.xml');
   const docTitle = core ? decodeXml(/<dc:title>([\s\S]*?)<\/dc:title>/.exec(core)?.[1] ?? '').trim() : '';
 
+  // LibreOffice leaves hidden slides out of the PDF; match pages to the shown slides.
+  const xmls = await Promise.all(slides.map(async (path) => (await zip.text(path)) ?? ''));
+  const hidden = xmls.map((xml) => /<p:sld\b[^>]*\sshow="(0|false)"/.test(xml));
+  const shown = doc && doc.numPages === hidden.filter((h) => !h).length;
+  let page = 0;
+
   for (const [i, path] of slides.entries()) {
     onProgress(`${file.name}: slide ${i + 1} of ${slides.length}`);
-    const xml = (await zip.text(path)) ?? '';
+    const xml = xmls[i]!;
+    if (shown && hidden[i]) continue;
+    page++;
     const paras = pptxParagraphs(xml);
     const slideRels = rels(await zip.text(path.replace(/slides\/(slide\d+\.xml)$/, 'slides/_rels/$1.rels')));
     const heading = paras[0] && paras[0].length < 100 ? paras[0] : '';
     b.html(`<h3>Slide ${i + 1}${heading ? `: ${escape(heading)}` : ''}</h3>`);
-    b.html(paras.slice(heading ? 1 : 0).map((p) => `<p>${escape(p).replace(/\n/g, '<br>')}</p>`).join('\n'));
+    const rest = paras.slice(heading ? 1 : 0).map((p) => `<p>${escape(p).replace(/\n/g, '<br>')}</p>`).join('\n');
+    const drawn = doc && page <= doc.numPages ? (await pdfPage(doc, page)).image : null;
+    if (drawn) {
+      await b.figure(drawn, `Slide ${i + 1}`, heading);
+      if (rest) b.html(`<details><summary>Slide text</summary>${rest}</details>`);
+    } else b.html(rest);
 
-    // Pictures on the slide, in the order they're placed.
+    // Pictures on the slide, in the order they're placed (already in the drawn slide).
     const seen = new Set<string>();
-    for (const m of xml.matchAll(/<a:blip\b[^>]*r:embed="([^"]+)"/g)) {
+    for (const m of drawn ? [] : xml.matchAll(/<a:blip\b[^>]*r:embed="([^"]+)"/g)) {
       const target = slideRels.get(m[1]!);
       if (!target) continue;
       const media = resolvePath(path, target);

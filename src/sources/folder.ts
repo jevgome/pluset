@@ -9,6 +9,7 @@ import { h } from '../app/dom';
 import { deleteFolderHandle, folderAccess, getFolderHandle, pickFolder, saveFolderHandle } from '../core/folderHandles';
 import { newId } from '../core/spaces';
 import { fileToUnit, markdownToUnit } from './fileUnits';
+import { slideMode } from './slideRender';
 import { DOC_EXT, embeddedDocs, HEADING_SEP, linksInSections, noteSection, parseIndexNote, resolveNotePath, type IndexHeading } from './indexNote';
 import { markdownImageRefs } from './markdown';
 import type { SourceAdapter, SyncResult } from './types';
@@ -204,7 +205,9 @@ async function syncFolder(
         // A linked or embedded PDF / PowerPoint / Word file: re-imported only when the file changes.
         const doc = await files.get(path)!.getFile();
         if (doc.size > MAX_DOC_BYTES) throw new Error('too large (over 200 MB)');
-        return { version: `${doc.lastModified}:${doc.size}`, label: noteLabel(doc.name), build: () => fileToUnit(doc, space, onProgress) };
+        // PowerPoint: also how it would be shown, so slides imported as text are redone once they can be drawn.
+        const mode = /\.pptx$/i.test(doc.name) ? `:${await slideMode()}` : '';
+        return { version: `${doc.lastModified}:${doc.size}${mode}`, label: noteLabel(doc.name), build: () => fileToUnit(doc, space, onProgress) };
       }
       const { file, text: whole } = await fileText(files.get(path)!);
       const text = heading ? noteSection(whole, heading) : whole;

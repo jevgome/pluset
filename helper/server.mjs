@@ -12,8 +12,9 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
+import { convertToPdf, findSoffice } from './convert.mjs';
 
-const VERSION = 4;
+const VERSION = 5;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
@@ -42,7 +43,7 @@ const send = (res, status, body) => {
   res.end(JSON.stringify(body));
 };
 
-async function readJson(req) {
+async function readBody(req) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
@@ -50,8 +51,10 @@ async function readJson(req) {
     if (size > MAX_BODY) throw new ClaudeError('too_large', 'Request too large.');
     chunks.push(c);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return Buffer.concat(chunks);
 }
+
+const readJson = async (req) => JSON.parse((await readBody(req)).toString('utf8'));
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -75,8 +78,21 @@ export function validContent(content) {
   return out;
 }
 
-/** Creates the HTTP server. `run` is injectable for tests. */
-export function createHelper({ token, run = runClaude, log = () => {}, maxParallel = MAX_PARALLEL }) {
+/**
+ * Creates the HTTP server. `run`, `convert` and `soffice` (the LibreOffice command, found
+ * on first use) are injectable for tests.
+ */
+export function createHelper({ token, run = runClaude, convert = convertToPdf, soffice = null, log = () => {}, maxParallel = MAX_PARALLEL }) {
+  let office = soffice ? Promise.resolve(soffice) : null;
+  const findOffice = async () => {
+    office ??= findSoffice();
+    const bin = await office;
+    if (!bin) office = null; // look again next time, in case it was installed meanwhile
+    return bin;
+  };
+  // One LibreOffice conversion at a time (each is heavy, and slides sync one by one anyway).
+  let converting = Promise.resolve();
+
   // Up to `maxParallel` Claude Code runs at a time; the rest wait their turn.
   let active = 0;
   const waiting = [];
@@ -95,7 +111,44 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
     if (!tokenMatches(req.headers.authorization, token)) return send(res, 401, { error: 'Missing or wrong helper token.' });
 
     const url = new URL(req.url ?? '/', 'http://localhost');
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true });
+    if (req.method === 'GET' && url.pathname === '/health') {
+      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()) });
+    }
+    // /v1/convert: a PowerPoint file (raw bytes) in, the same slides as a PDF out.
+    if (req.method === 'POST' && url.pathname === '/v1/convert') {
+      const bin = await findOffice();
+      if (!bin) return send(res, 503, { error: 'LibreOffice isn’t installed where the helper runs.', kind: 'not_installed' });
+      let bytes;
+      try {
+        bytes = await readBody(req);
+      } catch (e) {
+        return send(res, 413, { error: e.message });
+      }
+      // A .pptx is a zip file: refuse anything else.
+      if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) return send(res, 400, { error: 'Expected a PowerPoint (.pptx) file.' });
+      const controller = new AbortController();
+      res.on('close', () => {
+        if (!res.writableEnded) controller.abort();
+      });
+      const job = converting.then(async () => {
+        if (controller.signal.aborted) throw new ClaudeError('cancelled', 'Cancelled.');
+        log(`→ slides to PDF, ${Math.round(bytes.length / 1024)} KB`);
+        const started = Date.now();
+        const pdf = await convert({ bin, bytes, signal: controller.signal });
+        log(`✓ converted in ${Math.round((Date.now() - started) / 1000)} s`);
+        return pdf;
+      });
+      converting = job.catch(() => {});
+      try {
+        const pdf = await job;
+        res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' });
+        return res.end(pdf);
+      } catch (e) {
+        log(`✗ ${e.message}`);
+        if (!res.writableEnded) send(res, e.kind === 'cancelled' ? 499 : 502, { error: e.message, kind: e.kind ?? 'other' });
+        return;
+      }
+    }
     // /v1/json: one structured JSON answer. /v1/text: a plain-text answer streamed as
     // newline-delimited JSON ({"text"} pieces as they are written, then {"done"} or {"error"}).
     const textMode = url.pathname === '/v1/text';
@@ -168,6 +221,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`Pluset helper running at http://localhost:${port}`);
     console.log(`\nIn Pluset → AI settings, choose "Claude Code (your Claude plan)" and paste this token:\n\n  ${token}\n`);
     console.log(`(Saved in ${tokenFile}. Keep this window open while generating. Ctrl+C to stop.)`);
+    void findSoffice().then((bin) =>
+      console.log(
+        bin
+          ? '\nLibreOffice found: PowerPoint slides are shown as slides.'
+          : '\nLibreOffice not found: PowerPoint slides are imported as text. To show them as slides, install it:\n  sudo apt install libreoffice-impress fonts-crosextra-carlito fonts-crosextra-caladea',
+      ),
+    );
   });
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? `Port ${port} is in use. Is the helper already running?` : e.message);

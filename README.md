@@ -73,6 +73,12 @@ problems, summaries, cheat sheets and practice history.
    or pasted notes. Each file becomes one item: PDFs keep each page's text plus an image of the
    page, and PowerPoints keep each slide's text, pictures and speaker notes. Adding a file with
    the same name again replaces it.
+
+   To see PowerPoint slides as they look in PowerPoint, run the helper (below) and install
+   LibreOffice where it runs (`sudo apt install libreoffice-impress fonts-crosextra-carlito
+   fonts-crosextra-caladea` on Ubuntu/WSL). The helper turns each deck into images of its
+   slides, with the slide text tucked under each one. Synced slides already imported as text are
+   redrawn on the next sync.
 3. Pick an item in the library to view it. Switch classes with the selector at the top; the
    **Sources** panel syncs, edits or removes a class's sources.
 
