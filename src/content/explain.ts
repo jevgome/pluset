@@ -126,6 +126,8 @@ const CSS = `
 .btn { font: 600 12px/1 system-ui, sans-serif; padding: 6px 10px; border-radius: 6px; border: 1px solid #3b5bdb;
   background: #fff; color: #3b5bdb; cursor: pointer; }
 .btn:hover { background: #edf2ff; }
+.btn:active { background: #dbe4ff; transform: translateY(1px) scale(0.97); }
+.btn { transition: background-color .12s, transform .06s; }
 .card { margin-top: 6px; border: 1px solid #b2f2bb; background: #ebfbee; border-radius: 8px; padding: 8px 10px; }
 .card[hidden] { display: none; }
 .title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #6c757d; }

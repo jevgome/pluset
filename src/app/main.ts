@@ -169,14 +169,19 @@ classDeleteBtn.addEventListener('click', async () => {
 
 /* ---------- Sources ---------- */
 
+/** Each automatically synced source's Sync button, to show while it syncs. */
+const syncButtons = new Map<string, HTMLButtonElement>();
+
 function renderSources() {
   sourcesEl.replaceChildren();
+  syncButtons.clear();
   if (!space) return;
   if (!space.sources.length) sourcesEl.append(h('li', { class: 'hint' }, 'No sources yet.'));
   for (const src of space.sources) {
     const adapter = adapterFor(src.kind);
     const sync = h('button', { type: 'button', class: 'secondary sources__sync' }, adapter.status === 'auto' ? 'Sync' : 'Add files') as HTMLButtonElement;
     sync.addEventListener('click', () => (adapter.status === 'auto' ? void syncSource(src.id) : openAddFiles(viewerPanel(), space!, () => void refreshClasses().then(refreshLibrary))));
+    if (adapter.status === 'auto') syncButtons.set(src.id, sync);
     const edit = h('button', { type: 'button', class: 'link-button' }, 'Settings');
     edit.addEventListener('click', () => editSource(src));
     const remove = h('button', { type: 'button', class: 'link-button link-button--danger' }, 'Remove');
@@ -198,6 +203,7 @@ function renderSources() {
       ),
     );
   }
+  showSyncing();
 }
 
 /** Opens a source's settings; saving re-syncs a source that syncs automatically. */
@@ -207,17 +213,43 @@ function editSource(src: SourceConfig) {
   openEditSource(viewerPanel(), space, src, adapter, () => void refreshClasses().then(() => (showEmpty(), adapter.status === 'auto' ? syncSource(src.id) : undefined)), showEmpty);
 }
 
-let syncing = false;
+/** The sync running now. `quiet`: started on its own, and saying nothing unless something changed. */
+let syncing: { sourceId: string; name: string; quiet: boolean; held: string[] } | null = null;
+
+/** Marks the Sync button of the source being synced. */
+function showSyncing() {
+  for (const [id, button] of syncButtons) {
+    const busy = syncing?.sourceId === id;
+    button.classList.toggle('is-busy', busy);
+    button.textContent = busy ? 'Syncing…' : 'Sync';
+    button.title = busy ? 'Syncing now. Click to see its progress.' : '';
+  }
+}
+
 /** Syncs one source. `quiet` (on its own, not clicked): says nothing unless something changed or failed. */
 async function syncSource(sourceId: string, quiet = false) {
-  if (!space || syncing) return;
+  if (!space) return;
+  if (syncing) {
+    // Only one sync at a time. A click during one shows what it's doing instead of nothing.
+    if (quiet) return;
+    if (syncing.quiet && syncing.sourceId === sourceId) {
+      syncing.quiet = false;
+      syncLog.replaceChildren();
+      log(`Syncing ${syncing.name}… (it had started on its own)`);
+      syncing.held.forEach((m) => log(m));
+    } else if (syncing.sourceId !== sourceId) {
+      log(`Still syncing ${syncing.name}. This one can sync once it’s done.`, 'error');
+    } else log(`Still syncing ${syncing.name}…`);
+    return;
+  }
   const src = space.sources.find((s) => s.id === sourceId);
   if (!src) return;
   const adapter = adapterFor(src.kind);
   if (!adapter.sync) return;
-  syncing = true;
-  const held: string[] = [];
-  const say = quiet ? (m: string) => void held.push(m) : (m: string) => log(m);
+  const run = { sourceId, name: src.name, quiet, held: [] as string[] };
+  syncing = run;
+  showSyncing();
+  const say = (m: string) => (run.quiet ? void run.held.push(m) : log(m));
   if (!quiet) {
     syncLog.replaceChildren();
     log(`Syncing ${src.name}…`);
@@ -226,6 +258,8 @@ async function syncSource(sourceId: string, quiet = false) {
   try {
     const res = await adapter.sync({ space, source: src as never, onProgress: say, signal: controller.signal });
     const changed = res.added + res.updated + (res.removed ?? 0);
+    quiet = run.quiet; // clicked while it ran: report like a clicked sync
+    const held = run.held;
     if (quiet && !changed && !res.failed.length) return;
     if (quiet) {
       syncLog.replaceChildren();
@@ -243,7 +277,8 @@ async function syncSource(sourceId: string, quiet = false) {
   } catch (e) {
     log(`✗ ${errorMessage(e)}`, 'error');
   } finally {
-    syncing = false;
+    syncing = null;
+    showSyncing();
     await refreshClasses();
     await refreshLibrary();
   }

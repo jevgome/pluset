@@ -59,6 +59,10 @@ textarea:focus { outline: 2px solid #4dabf7; outline-offset: 0; }
 .actions .muted { flex: 1; }
 .btn { font: 600 13px/1 system-ui, sans-serif; padding: 7px 12px; border-radius: 6px; border: 1px solid #3b5bdb; background: #3b5bdb; color: #fff; cursor: pointer; }
 .btn.secondary { background: transparent; color: #3b5bdb; }
+.btn:not(:disabled):hover { background: #364fc7; border-color: #364fc7; }
+.btn.secondary:not(:disabled):hover { background: #edf2ff; }
+.btn:not(:disabled):active, .launch:active, .icon:active { transform: translateY(1px) scale(0.97); }
+.btn, .launch, .icon { transition: background-color .12s, transform .06s; }
 .btn:disabled { opacity: .55; cursor: default; }
 @media (prefers-color-scheme: dark) {
   .pop { background: #1f1f22; color: #e9ecef; border-color: #3a3a40; }
