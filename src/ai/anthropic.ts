@@ -2,7 +2,7 @@
 // page (the user's own key; requests go straight to api.anthropic.com).
 
 import Anthropic from '@anthropic-ai/sdk';
-import { AiError, type AiProvider, type JsonRequest, type JsonResponse, type ModelInfo } from './provider';
+import { AiError, type AiProvider, type JsonRequest, type JsonResponse, type ModelInfo, type TextRequest, type TextResponse, type Usage } from './provider';
 
 export const CLAUDE_MODELS: ModelInfo[] = [
   {
@@ -34,7 +34,7 @@ export interface ClaudeOptions {
   fallbacks: boolean;
 }
 
-function toContent(req: JsonRequest): Anthropic.Beta.BetaContentBlockParam[] {
+function toContent(req: Pick<JsonRequest, 'content'>): Anthropic.Beta.BetaContentBlockParam[] {
   return req.content.map((part): Anthropic.Beta.BetaContentBlockParam =>
     part.type === 'text'
       ? { type: 'text', text: part.text, ...(part.cacheable ? { cache_control: { type: 'ephemeral' } } : {}) }
@@ -56,6 +56,15 @@ function translateError(e: unknown): AiError {
     return new AiError('other', `Claude API error ${e.status ?? ''}: ${e.message}`);
   }
   return new AiError('other', e instanceof Error ? e.message : String(e));
+}
+
+function usageOf(u: Anthropic.Beta.BetaUsage): Usage {
+  return {
+    inputTokens: u.input_tokens ?? 0,
+    outputTokens: u.output_tokens ?? 0,
+    cacheReadTokens: u.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+  };
 }
 
 export function claudeProvider(opts: ClaudeOptions): AiProvider {
@@ -109,17 +118,38 @@ export function claudeProvider(opts: ClaudeOptions): AiProvider {
       } catch {
         throw new AiError('bad_output', 'Claude returned output that isn’t valid JSON.');
       }
-      const u = message.usage;
-      return {
-        data,
-        model: message.model,
-        usage: {
-          inputTokens: u.input_tokens ?? 0,
-          outputTokens: u.output_tokens ?? 0,
-          cacheReadTokens: u.cache_read_input_tokens ?? 0,
-          cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
-        },
-      };
+      return { data, model: message.model, usage: usageOf(message.usage) };
+    },
+
+    async streamText(req: TextRequest): Promise<TextResponse> {
+      const useFallbacks = opts.fallbacks && SUPPORTS_FALLBACKS.has(req.model);
+      let message: Anthropic.Beta.BetaMessage;
+      try {
+        const stream = client.beta.messages.stream(
+          {
+            model: req.model,
+            max_tokens: req.maxTokens,
+            system: req.system,
+            messages: [{ role: 'user', content: toContent(req) }],
+            ...(req.effort ? { output_config: { effort: req.effort } } : {}),
+            ...(useFallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+          },
+          { signal: req.signal },
+        );
+        stream.on('text', (piece) => req.onText(piece));
+        message = await stream.finalMessage();
+      } catch (e) {
+        throw translateError(e);
+      }
+      if (message.stop_reason === 'refusal') {
+        const why = message.stop_details?.explanation;
+        throw new AiError('refusal', `Claude declined this request${why ? `: ${why}` : '.'}`);
+      }
+      const text = message.content
+        .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+        .map((b) => b.text)
+        .join('');
+      return { text, model: message.model, usage: usageOf(message.usage) };
     },
   };
 }

@@ -3,7 +3,7 @@
 // login. No API key or API billing; usage counts toward the plan's limits. Images
 // and PDFs are passed through to Claude Code as content blocks.
 
-import { AiError, type AiErrorKind, type AiProvider, type ContentPart, type JsonRequest, type JsonResponse, type ModelInfo } from './provider';
+import { AiError, type AiErrorKind, type AiProvider, type ContentPart, type JsonRequest, type JsonResponse, type ModelInfo, type TextRequest, type TextResponse } from './provider';
 
 export const DEFAULT_HELPER_URL = 'http://localhost:48230';
 
@@ -45,24 +45,41 @@ function toBlock(p: ContentPart): Record<string, unknown> {
   return { type: p.type, source: { type: 'base64', media_type: p.mediaType, data: p.data } };
 }
 
-const mediaChecked = new Map<string, Promise<void>>();
+const featureChecked = new Map<string, Promise<void>>();
 
-/** Images and PDFs need helper version 3 or later; an older one would silently drop them. */
-function requireMediaSupport(opts: ClaudeCodeOptions): Promise<void> {
-  const key = `${opts.url}|${opts.token}`;
-  let check = mediaChecked.get(key);
+/**
+ * Checks once per helper that it supports `feature` (images and PDFs need version 3, streamed
+ * answers version 4); an older one would silently drop them or not know the request.
+ */
+function requireFeature(opts: ClaudeCodeOptions, feature: 'images' | 'stream', missing: string): Promise<void> {
+  const key = `${opts.url}|${opts.token}|${feature}`;
+  let check = featureChecked.get(key);
   if (!check) {
     check = (async () => {
       const res = await call(opts, '/health');
-      const body = (await res.json().catch(() => ({}))) as { images?: boolean };
-      if (res.ok && !body.images) {
-        throw new AiError('other', 'The Pluset helper is out of date and can’t pass images or PDFs to Claude Code. Stop it and run "npm run helper" again.');
-      }
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (res.ok && !body[feature]) throw new AiError('other', `The Pluset helper is out of date and ${missing}. Stop it and run "npm run helper" again.`);
     })();
-    check.catch(() => mediaChecked.delete(key));
-    mediaChecked.set(key, check);
+    check.catch(() => featureChecked.delete(key));
+    featureChecked.set(key, check);
   }
   return check;
+}
+
+const requireMediaSupport = (opts: ClaudeCodeOptions) => requireFeature(opts, 'images', 'can’t pass images or PDFs to Claude Code');
+
+/** The text-only prompt, and (with images or PDFs) the content blocks, for a request. */
+async function promptAndContent(opts: ClaudeCodeOptions, parts: ContentPart[]) {
+  const prompt = parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n');
+  const hasMedia = parts.some((p) => p.type !== 'text');
+  if (hasMedia) await requireMediaSupport(opts);
+  return { prompt, content: hasMedia ? parts.map(toBlock) : undefined };
+}
+
+async function failure(res: Response): Promise<AiError> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string; kind?: string };
+  if (res.status === 401) return new AiError('auth', 'The Pluset helper rejected the token. Copy it again from the helper’s window into AI settings.');
+  return new AiError(KINDS[body.kind ?? ''] ?? 'other', body.error ?? `The helper answered with HTTP ${res.status}.`);
 }
 
 export function claudeCodeProvider(opts: ClaudeCodeOptions): AiProvider {
@@ -73,19 +90,50 @@ export function claudeCodeProvider(opts: ClaudeCodeOptions): AiProvider {
     async requestJson(req: JsonRequest): Promise<JsonResponse> {
       // Text-only requests go as one prompt. With images or PDFs, the blocks go too (the helper passes
       // them to Claude Code as a stream-json message); `prompt` stays as the text-only fallback.
-      const prompt = req.content.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n\n');
-      const hasMedia = req.content.some((p) => p.type !== 'text');
-      if (hasMedia) await requireMediaSupport(opts);
-      const content = hasMedia ? req.content.map(toBlock) : undefined;
+      const { prompt, content } = await promptAndContent(opts, req.content);
       const res = await call(opts, '/v1/json', {
         method: 'POST',
         body: JSON.stringify({ model: req.model, system: req.system, schema: req.schema, effort: req.effort, prompt, content }),
         signal: req.signal,
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; kind?: string } & Partial<JsonResponse>;
-      if (res.status === 401) throw new AiError('auth', 'The Pluset helper rejected the token. Copy it again from the helper’s window into AI settings.');
-      if (!res.ok) throw new AiError(KINDS[body.kind ?? ''] ?? 'other', body.error ?? `The helper answered with HTTP ${res.status}.`);
+      if (!res.ok) throw await failure(res);
+      const body = (await res.json().catch(() => ({}))) as Partial<JsonResponse>;
       return { data: body.data, model: body.model || req.model, usage: body.usage! };
+    },
+
+    async streamText(req: TextRequest): Promise<TextResponse> {
+      await requireFeature(opts, 'stream', 'can’t stream answers');
+      const { prompt, content } = await promptAndContent(opts, req.content);
+      const res = await call(opts, '/v1/text', {
+        method: 'POST',
+        body: JSON.stringify({ model: req.model, system: req.system, effort: req.effort, prompt, content }),
+        signal: req.signal,
+      });
+      if (!res.ok || !res.body) throw await failure(res);
+      // Newline-delimited JSON: {"text"} pieces, then {"done", text, model, usage} or {"error", kind}.
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffered = '';
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffered += value;
+          const lines = buffered.split('\n');
+          buffered = lines.pop() ?? '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const m = JSON.parse(line) as { text?: string; done?: boolean; model?: string; usage?: TextResponse['usage']; error?: string; kind?: string };
+            if (m.error) throw new AiError(KINDS[m.kind ?? ''] ?? 'other', m.error);
+            if (m.done) return { text: m.text ?? '', model: m.model || req.model, usage: m.usage! };
+            if (typeof m.text === 'string') req.onText(m.text);
+          }
+        }
+      } catch (e) {
+        if (e instanceof AiError) throw e;
+        if (e instanceof DOMException && e.name === 'AbortError') throw new AiError('cancelled', 'Cancelled.');
+        throw new AiError('network', 'The connection to the Pluset helper broke off. Try again.');
+      }
+      throw new AiError('network', 'The Pluset helper stopped before the answer finished. Try again.');
     },
   };
 }

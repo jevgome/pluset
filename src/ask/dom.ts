@@ -146,6 +146,20 @@ const tidy = (s: string) =>
 const ANSWER_TAGS = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'UL', 'OL', 'LI', 'SUB', 'SUP', 'CODE']);
 
 /** AI answer text (a few HTML tags, math in \( \) / \[ \]) as safe DOM: other tags are flattened, all attributes dropped. */
+/**
+ * A partly written answer, ready to show: without a code fence the model may have opened it
+ * with, and without a formula that hasn't been closed yet (it would show as raw LaTeX).
+ */
+export function answerSoFar(text: string): string {
+  let t = text.replace(/^\s*```[a-z]*\n?/i, '').replace(/\n?```\s*$/, '');
+  const re = /\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$/g;
+  let end = 0;
+  for (const m of t.matchAll(re)) end = m.index! + m[0].length;
+  const open = t.slice(end).search(/\\\(|\\\[|\$\$/);
+  if (open >= 0) t = t.slice(0, end + open);
+  return t;
+}
+
 export function renderAnswer(text: string): DocumentFragment {
   const html = /<\/?[a-z][\s\S]*>/i.test(text) ? text : text.split(/\n{2,}/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`).join('');
   const parsed = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body;

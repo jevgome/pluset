@@ -45,4 +45,31 @@ describe('Claude Code provider', () => {
       claudeCodeProvider({ url: 'http://h3', token: 't' }).requestJson(req([{ type: 'image', mediaType: 'image/png', data: 'AAAA' }])),
     ).rejects.toThrow(/out of date/);
   });
+
+  it('streams text answers from newline-delimited JSON', async () => {
+    const lines = ['{"text":"Hel"}', '{"text":"lo"}', '{"done":true,"text":"Hello","model":"claude-haiku-5-5","usage":{}}'];
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/health')) return ok({ ok: true, images: true, stream: true });
+      // Split mid-line, as a network would.
+      const all = lines.join('\n') + '\n';
+      const body = new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode(all.slice(0, 20))), c.enqueue(new TextEncoder().encode(all.slice(20))), c.close()) });
+      return new Response(body, { status: 200 });
+    });
+    const pieces: string[] = [];
+    const r = await claudeCodeProvider({ url: 'http://h4', token: 't' }).streamText({
+      model: 'claude-haiku-5-5', system: 's', content: [{ type: 'text', text: 'q' }], maxTokens: 1, onText: (p) => pieces.push(p),
+    });
+    expect(pieces).toEqual(['Hel', 'lo']);
+    expect(r.text).toBe('Hello');
+  });
+
+  it('reports an error sent mid-stream, and an out-of-date helper', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.endsWith('/health') ? ok({ ok: true, stream: true }) : new Response('{"text":"a"}\n{"error":"usage limit reached","kind":"rate_limit"}\n', { status: 200 }),
+    );
+    const sreq = { model: 'claude-haiku-5-5', system: 's', content: [{ type: 'text' as const, text: 'q' }], maxTokens: 1, onText: () => {} };
+    await expect(claudeCodeProvider({ url: 'http://h5', token: 't' }).streamText(sreq)).rejects.toMatchObject({ kind: 'rate_limit' });
+    vi.stubGlobal('fetch', async () => ok({ ok: true, version: 3, images: true }));
+    await expect(claudeCodeProvider({ url: 'http://h6', token: 't' }).streamText(sreq)).rejects.toThrow(/out of date/);
+  });
 });

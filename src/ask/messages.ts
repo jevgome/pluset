@@ -25,7 +25,7 @@ export interface AskTurn {
   answer: string;
 }
 
-/** Page → service worker: a question about the selection. */
+/** Page → service worker, as the first message on an ASK_PORT connection: a question about the selection. */
 export interface AskQuestion {
   type: 'pluset:ask:question';
   question: string;
@@ -42,6 +42,13 @@ export interface AskQuestion {
   page: { title: string; url: string };
 }
 
-export type AskResponse = { ok: true; answer: string; model: string } | { ok: false; error: string };
+/** Name of the connection (chrome.runtime.connect) a question is asked over; its answer streams back on it. */
+export const ASK_PORT = 'pluset:ask';
 
-export type AskMessage = AskStart | AskCapture | AskQuestion;
+/** Service worker → page, on the question's connection: the answer so far, then the end. Closing the connection cancels it. */
+export type AskUpdate =
+  | { type: 'text'; piece: string }
+  | { type: 'done'; answer: string; model: string }
+  | { type: 'error'; error: string };
+
+export type AskMessage = AskStart | AskCapture;

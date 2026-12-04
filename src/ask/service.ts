@@ -6,7 +6,7 @@
 import { AiError, type ContentPart } from '../ai/provider';
 import { createProvider, loadSettings, modelInfo } from '../ai/settings';
 import { toBase64 } from '../ai/studyGuide';
-import type { AskMessage, AskQuestion, AskResponse, CaptureResponse } from './messages';
+import { ASK_PORT, type AskMessage, type AskQuestion, type AskUpdate, type CaptureResponse } from './messages';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -50,13 +50,6 @@ Answer the question about the selection directly and clearly:
 - Keep it as short as a good answer allows; no preamble.
 
 Format the answer with short paragraphs, using only the HTML tags <p>, <b>, <i>, <ul>, <ol>, <li>, <sub>, <sup>. Math in LaTeX: \\( ... \\) inline and \\[ ... \\] for display. No Markdown.`;
-
-const ANSWER_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['answer'],
-  properties: { answer: { type: 'string' } },
-};
 
 const MEDIA = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 
@@ -102,29 +95,51 @@ function keepAlive(): () => void {
   return () => clearInterval(timer);
 }
 
-async function answer(q: AskQuestion): Promise<AskResponse> {
+/** Answers `q`, passing each piece of the answer to `onText` as it is written. */
+async function answer(q: AskQuestion, onText: (piece: string) => void, signal: AbortSignal): Promise<{ answer: string; model: string }> {
   const settings = await loadSettings();
   const provider = createProvider(settings);
   const vision = modelInfo(settings, settings.generatorModel)?.vision ?? false;
   if (!q.text.trim() && !(vision && (q.image || q.images.length))) {
-    return { ok: false, error: 'No text could be read from that selection and there is no screenshot. Start with Alt+Shift+A so a screenshot is included, or select an area with text.' };
+    throw new Error('No text could be read from that selection and there is no screenshot. Start with Alt+Shift+A so a screenshot is included, or select an area with text.');
   }
   const stop = keepAlive();
   try {
-    const res = await provider.requestJson({
+    const res = await provider.streamText({
       model: settings.generatorModel,
       system: ASK_SYSTEM,
       content: await askContent(q, vision),
-      schema: ANSWER_SCHEMA,
       maxTokens: 8000,
       effort: 'medium',
+      onText,
+      signal,
     });
-    const text = (res.data as { answer?: unknown })?.answer;
-    if (typeof text !== 'string' || !text.trim()) throw new AiError('bad_output', 'The AI returned an empty answer. Try again.');
-    return { ok: true, answer: text, model: res.model };
+    const text = res.text.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
+    if (!text) throw new AiError('bad_output', 'The AI returned an empty answer. Try again.');
+    return { answer: text, model: res.model };
   } finally {
     stop();
   }
+}
+
+/** One question per connection: the answer streams back on it, and closing it cancels the request. */
+function onAskConnection(port: chrome.runtime.Port): void {
+  const controller = new AbortController();
+  let open = true;
+  const post = (u: AskUpdate) => {
+    if (open) port.postMessage(u);
+  };
+  port.onDisconnect.addListener(() => {
+    open = false;
+    controller.abort();
+  });
+  port.onMessage.addListener((q: AskQuestion) => {
+    if (q?.type !== 'pluset:ask:question') return;
+    answer(q, (piece) => post({ type: 'text', piece }), controller.signal).then(
+      (r) => post({ type: 'done', ...r }),
+      (e) => post({ type: 'error', error: message(e) }),
+    );
+  });
 }
 
 export function registerAskService(): void {
@@ -133,11 +148,11 @@ export function registerAskService(): void {
       capture(msg, sender.tab).then(sendResponse, (e) => sendResponse({ ok: false, error: message(e) }));
       return true;
     }
-    if (msg?.type === 'pluset:ask:question') {
-      answer(msg).then(sendResponse, (e) => sendResponse({ ok: false, error: message(e) }));
-      return true;
-    }
     return false;
+  });
+
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === ASK_PORT) onAskConnection(port);
   });
 
   // The keyboard shortcut also grants a screenshot of the tab (activeTab).

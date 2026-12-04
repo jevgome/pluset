@@ -33,6 +33,7 @@ describe('withEffort', () => {
       seen.push(req.effort);
       return { data: null, model: 'm', usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } };
     },
+    streamText: async () => ({ text: '', model: 'm', usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }),
   };
   const req: JsonRequest = { model: 'm', system: '', content: [], schema: {}, maxTokens: 1, effort: 'high' };
 

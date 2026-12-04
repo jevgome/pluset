@@ -18,6 +18,24 @@ export interface JsonRequest {
   signal?: AbortSignal;
 }
 
+/** A plain-text request whose answer arrives piece by piece. */
+export interface TextRequest {
+  model: string;
+  system: string;
+  content: ContentPart[];
+  maxTokens: number;
+  effort?: 'low' | 'medium' | 'high';
+  signal?: AbortSignal;
+  /** Called with each new piece of the answer as it is written. */
+  onText: (piece: string) => void;
+}
+
+export interface TextResponse {
+  text: string;
+  usage: Usage;
+  model: string;
+}
+
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
@@ -45,6 +63,8 @@ export interface AiProvider {
   label: string;
   models: ModelInfo[];
   requestJson(req: JsonRequest): Promise<JsonResponse>;
+  /** Streams a plain-text answer. */
+  streamText(req: TextRequest): Promise<TextResponse>;
 }
 
 export type AiErrorKind = 'auth' | 'rate_limit' | 'overloaded' | 'refusal' | 'truncated' | 'bad_output' | 'network' | 'cancelled' | 'other';

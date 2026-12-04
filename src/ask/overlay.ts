@@ -5,8 +5,8 @@
 // zyBooks pages (content script) and in the app; lives in a shadow root so neither
 // page's styles or handlers interfere.
 
-import { readRegion, renderAnswer, type Box } from './dom';
-import type { AskCapture, AskMessage, AskQuestion, AskResponse, AskTurn, CaptureResponse } from './messages';
+import { answerSoFar, readRegion, renderAnswer, type Box } from './dom';
+import { ASK_PORT, type AskCapture, type AskMessage, type AskQuestion, type AskTurn, type AskUpdate, type CaptureResponse } from './messages';
 
 const HOST_CLASS = 'pluset-ask';
 const IGNORE = `.${HOST_CLASS}, .pluset-answer`;
@@ -107,12 +107,56 @@ const frames = () =>
     new Promise<void>((r) => setTimeout(r, 150)),
   ]);
 
+const RELOAD_HINT = 'If you just reloaded the extension, reload this page.';
+
 async function send<T>(msg: AskMessage): Promise<T> {
   try {
     return (await chrome.runtime.sendMessage(msg)) as T;
   } catch (e) {
-    throw new Error(`${errorText(e)}\nIf you just reloaded the extension, reload this page.`);
+    throw new Error(`${errorText(e)}\n${RELOAD_HINT}`);
   }
+}
+
+/**
+ * Asks `q` over its own connection to the service worker. `onText` gets the whole answer so far
+ * each time a piece arrives. Calling the returned cancel closes the connection, which stops the request.
+ */
+function askStreaming(q: AskQuestion, onText: (soFar: string) => void): { done: Promise<{ answer: string; model: string }>; cancel: () => void } {
+  let port: chrome.runtime.Port;
+  try {
+    port = chrome.runtime.connect({ name: ASK_PORT });
+  } catch (e) {
+    return { done: Promise.reject(new Error(`${errorText(e)}\n${RELOAD_HINT}`)), cancel: () => {} };
+  }
+  let settled = false;
+  let fail: (e: Error) => void = () => {};
+  const done = new Promise<{ answer: string; model: string }>((resolve, reject) => {
+    fail = reject;
+    let soFar = '';
+    port.onMessage.addListener((u: AskUpdate) => {
+      if (u.type === 'text') onText((soFar += u.piece));
+      else {
+        settled = true;
+        port.disconnect();
+        if (u.type === 'done') resolve(u);
+        else reject(new Error(u.error));
+      }
+    });
+    port.onDisconnect.addListener(() => {
+      if (!settled) reject(new Error(`The answer stopped before it finished. ${RELOAD_HINT}`));
+      settled = true;
+    });
+  });
+  port.postMessage(q);
+  return {
+    done,
+    cancel: () => {
+      if (settled) return;
+      settled = true;
+      port.disconnect();
+      fail(new Error('Cancelled.'));
+    },
+  };
 }
 
 export interface AskOptions {
@@ -141,6 +185,14 @@ export function startAsk(opts: AskOptions = {}): void {
   root.append(launch);
 
   let popup: HTMLElement | null = null;
+  /** Stops the question the popup is waiting on, if any. */
+  let cancelAsk: (() => void) | null = null;
+  const closePopup = () => {
+    cancelAsk?.();
+    cancelAsk = null;
+    popup?.remove();
+    popup = null;
+  };
   let selecting = false;
 
   /** Lets the student drag a box; resolves with it (viewport coordinates), or null if cancelled. */
@@ -189,8 +241,7 @@ export function startAsk(opts: AskOptions = {}): void {
   async function select() {
     if (selecting) return;
     selecting = true;
-    popup?.remove();
-    popup = null;
+    closePopup();
     launch.hidden = true;
     try {
       const box = await dragBox();
@@ -263,8 +314,8 @@ export function startAsk(opts: AskOptions = {}): void {
     });
 
     close.addEventListener('click', () => {
-      pop.remove();
-      if (popup === pop) popup = null;
+      if (popup === pop) closePopup();
+      else pop.remove();
     });
     reselect.addEventListener('click', () => void select());
 
@@ -288,21 +339,39 @@ export function startAsk(opts: AskOptions = {}): void {
         images: region.images,
         page: { title: document.title, url: location.href },
       };
-      let res: AskResponse;
+      // Show the answer as it is written, redrawn at most once a frame.
+      let latest = '';
+      let queued = false;
+      let finished = false;
+      const draw = () => {
+        queued = false;
+        if (finished) return;
+        answerEl.className = 'a';
+        answerEl.replaceChildren(renderAnswer(answerSoFar(latest)));
+      };
+      const { done, cancel } = askStreaming(msg, (soFar) => {
+        latest = soFar;
+        if (!queued) {
+          queued = true;
+          requestAnimationFrame(draw);
+        }
+      });
+      cancelAsk = cancel;
       try {
-        res = await send<AskResponse>(msg);
-        if (!res) res = { ok: false, error: 'No answer came back.' };
-      } catch (e) {
-        res = { ok: false, error: errorText(e) };
-      }
-      answerEl.className = 'a';
-      if (res.ok) {
+        const res = await done;
+        finished = true;
+        answerEl.className = 'a';
         answerEl.replaceChildren(renderAnswer(res.answer));
         history.push({ question, answer: res.answer });
         input.placeholder = 'Ask a follow-up…';
-      } else {
-        answerEl.replaceChildren(el('div', 'error', res.error));
+      } catch (e) {
+        finished = true;
+        answerEl.className = 'a';
+        // Keep whatever had arrived, with the error under it.
+        answerEl.replaceChildren(...(latest ? [renderAnswer(answerSoFar(latest))] : []), el('div', 'error', errorText(e)));
         input.value = question;
+      } finally {
+        if (cancelAsk === cancel) cancelAsk = null;
       }
       busy = false;
       askBtn.disabled = false;

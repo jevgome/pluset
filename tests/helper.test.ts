@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module without types
-import { buildArgs, parseResult, runClaude, streamInput, streamResult } from '../helper/claude.mjs';
+import { buildArgs, parseResult, runClaude, streamInput, streamResult, textDelta } from '../helper/claude.mjs';
 // @ts-expect-error plain JS module without types
 import { createHelper, validContent } from '../helper/server.mjs';
 
@@ -15,6 +15,25 @@ describe('buildArgs', () => {
       '-p', '--output-format', 'json', '--json-schema', '{"type":"object"}', '--tools', '', '--system-prompt', 'sys',
       '--model', 'claude-opus-5-5', '--no-session-persistence', '--strict-mcp-config', '--effort', 'high',
     ]);
+  });
+});
+
+describe('streaming text', () => {
+  it('asks for partial messages and no schema', () => {
+    const args: string[] = buildArgs({ model: 'claude-opus-5-5', system: 's', partial: true });
+    expect(args.slice(0, 5)).toEqual(['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']);
+    expect(args).not.toContain('--json-schema');
+  });
+
+  it('reads only text deltas', () => {
+    expect(textDelta('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ab"}}}')).toBe('ab');
+    expect(textDelta('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"ab"}}}')).toBeNull();
+    expect(textDelta('{"type":"assistant"}')).toBeNull();
+    expect(textDelta('not json')).toBeNull();
+  });
+
+  it('returns the result text as data', () => {
+    expect(parseResult(JSON.stringify({ subtype: 'success', is_error: false, result: 'plain words' }), { text: true }).data).toBe('plain words');
   });
 });
 
@@ -55,6 +74,14 @@ process.stdin.on('data', (d) => (input += d));
 process.stdin.on('end', () => {
   const args = process.argv.slice(2);
   if (input.includes('SLEEP')) return setTimeout(() => {}, 60000);
+  if (args.includes('--include-partial-messages')) {
+    const delta = (text) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } });
+    process.stdout.write(delta('Hel') + '\\n' + JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'x' } } }) + '\\n');
+    return setTimeout(() => {
+      process.stdout.write(delta('lo ' + (args.includes('--json-schema') ? 'SCHEMA' : 'plain')) + '\\n');
+      console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Hello', usage: {} }));
+    }, 50);
+  }
   console.log(JSON.stringify({ subtype: 'success', is_error: false, result: '', structured_output: { prompt: input, toolsArg: args[args.indexOf('--tools') + 1], cwdEmpty: require('fs').readdirSync('.').length === 0 }, usage: {} }));
 });
 `,
@@ -72,6 +99,13 @@ process.stdin.on('end', () => {
     setTimeout(() => controller.abort(), 200);
     await expect(p).rejects.toMatchObject({ kind: 'cancelled' });
     await expect(runClaude({ bin: fake, model: 'claude-haiku-5-5', system: 's', schema: {}, prompt: 'SLEEP', timeoutMs: 300 })).rejects.toMatchObject({ kind: 'timeout' });
+  });
+
+  it('streams a plain-text answer piece by piece', async () => {
+    const pieces: string[] = [];
+    const r = await runClaude({ bin: fake, model: 'claude-haiku-5-5', system: 's', prompt: 'hi', onText: (t: string) => pieces.push(t) });
+    expect(pieces).toEqual(['Hel', 'lo plain']);
+    expect(r.data).toBe('Hello');
   });
 
   it('reports a missing claude command clearly', async () => {
@@ -130,6 +164,39 @@ describe('helper server', () => {
     const res = await post({ ...job, prompt: 'LIMIT' });
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ kind: 'rate_limit' });
+  });
+});
+
+describe('helper text streaming', () => {
+  it('sends pieces as newline-delimited JSON, then the end or an error', async () => {
+    const token = 'd'.repeat(32);
+    const server = createHelper({
+      token,
+      run: async (job: { prompt: string; schema?: unknown; onText: (t: string) => void }) => {
+        if (job.schema !== undefined) throw new Error('schema sent in text mode');
+        job.onText('Hi ');
+        job.onText('there');
+        if (job.prompt === 'FAIL') throw Object.assign(new Error('usage limit reached'), { kind: 'rate_limit' });
+        return { data: 'Hi there', model: 'claude-haiku-5-5', usage: {} };
+      },
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const ask = async (prompt: string) => {
+      const res = await fetch(`${base}/v1/text`, { method: 'POST', headers, body: JSON.stringify({ model: 'claude-haiku-5-5', system: 's', prompt }) });
+      return { status: res.status, lines: (await res.text()).trim().split('\n').map((l) => JSON.parse(l)) };
+    };
+    try {
+      expect(await ask('p')).toEqual({
+        status: 200,
+        lines: [{ text: 'Hi ' }, { text: 'there' }, { done: true, text: 'Hi there', model: 'claude-haiku-5-5', usage: {} }],
+      });
+      expect((await ask('FAIL')).lines.at(-1)).toEqual({ error: 'usage limit reached', kind: 'rate_limit' });
+      expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ stream: true, version: 4 });
+    } finally {
+      server.close();
+    }
   });
 });
 

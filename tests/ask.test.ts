@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AskQuestion } from '../src/ask/messages';
 import { askContent } from '../src/ask/service';
+import { answerSoFar } from '../src/ask/dom';
 
 const q: AskQuestion = {
   type: 'pluset:ask:question',
@@ -27,5 +28,13 @@ describe('ask content', () => {
   it('sends only text to a text-only model', async () => {
     const parts = await askContent(q, false);
     expect(parts.every((p) => p.type === 'text')).toBe(true);
+  });
+});
+
+describe('answer so far', () => {
+  it('holds back a formula until it is closed, and drops an opening code fence', () => {
+    expect(answerSoFar('<p>So \\(V^2\\) grows as \\(V^')).toBe('<p>So \\(V^2\\) grows as ');
+    expect(answerSoFar('<p>Done \\[a=b\\]</p>')).toBe('<p>Done \\[a=b\\]</p>');
+    expect(answerSoFar('```html\n<p>Hi')).toBe('<p>Hi');
   });
 });

@@ -9,13 +9,18 @@ import { join } from 'node:path';
 export const ALLOWED_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
 export const ALLOWED_EFFORT = new Set(['low', 'medium', 'high']);
 
-/** Command-line arguments for a tool-less, settings-isolated, structured-output run. */
-export function buildArgs({ model, system, schema, effort, stream = false }) {
+/**
+ * Command-line arguments for a tool-less, settings-isolated run. With `schema` the answer is
+ * structured JSON; without, plain text. `partial` streams the text as it is written.
+ */
+export function buildArgs({ model, system, schema, effort, stream = false, partial = false }) {
   const args = [
     '-p',
     // With images or PDFs the prompt goes in as one stream-json message (API content blocks).
-    ...(stream ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json']),
-    '--json-schema', JSON.stringify(schema),
+    ...(stream ? ['--input-format', 'stream-json'] : []),
+    ...(stream || partial ? ['--output-format', 'stream-json', '--verbose'] : ['--output-format', 'json']),
+    ...(partial ? ['--include-partial-messages'] : []),
+    ...(schema ? ['--json-schema', JSON.stringify(schema)] : []),
     // No tools at all: it can only write text, never read files or run commands.
     '--tools', '',
     '--system-prompt', system,
@@ -53,8 +58,23 @@ export function streamInput(content) {
   return `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`;
 }
 
-/** Interprets `claude -p --output-format json` output (or a stream's result message). */
-export function parseResult(stdout) {
+/** The text of a streamed text delta line (`--include-partial-messages`), or null for any other line. */
+export function textDelta(line) {
+  let m;
+  try {
+    m = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const d = m?.type === 'stream_event' && m.event?.type === 'content_block_delta' ? m.event.delta : null;
+  return d?.type === 'text_delta' && typeof d.text === 'string' ? d.text : null;
+}
+
+/**
+ * Interprets `claude -p --output-format json` output (or a stream's result message).
+ * `text`: the answer is plain text (no schema), returned as `data`.
+ */
+export function parseResult(stdout, { text = false } = {}) {
   let out;
   try {
     out = JSON.parse(stdout);
@@ -66,7 +86,7 @@ export function parseResult(stdout) {
     const kind = /limit|quota|usage/i.test(msg) ? 'rate_limit' : /log ?in|auth|credential/i.test(msg) ? 'auth' : 'other';
     throw new ClaudeError(kind, `Claude Code: ${msg}`);
   }
-  let data = out.structured_output;
+  let data = text ? String(out.result ?? '') : out.structured_output;
   if (data === undefined) {
     try {
       data = JSON.parse(out.result);
@@ -90,14 +110,28 @@ export function parseResult(stdout) {
 /**
  * Runs Claude Code with `prompt` on stdin, or with `content` blocks (text, images, PDFs)
  * as a stream-json message. `signal` aborts (kills) the run.
+ * Without `schema` the answer is plain text; `onText` then receives it piece by piece as it is written.
  * Runs in an empty temporary directory so no project files or instructions are picked up.
  */
-export function runClaude({ bin = 'claude', model, system, schema, effort, prompt, content, signal, timeoutMs = 10 * 60_000 }) {
+export function runClaude({ bin = 'claude', model, system, schema, effort, prompt, content, onText, signal, timeoutMs = 10 * 60_000 }) {
   return new Promise((resolve, reject) => {
     const cwd = mkdtempSync(join(tmpdir(), 'pluset-'));
     const stream = Array.isArray(content) && content.length > 0;
-    const child = spawn(bin, buildArgs({ model, system, schema, effort, stream }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const partial = !schema && typeof onText === 'function';
+    const child = spawn(bin, buildArgs({ model, system, schema, effort, stream, partial }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
+    let pending = '';
+    if (partial) {
+      child.stdout.on('data', (d) => {
+        pending += d;
+        const lines = pending.split('\n');
+        pending = lines.pop() ?? '';
+        for (const line of lines) {
+          const t = textDelta(line);
+          if (t) onText(t);
+        }
+      });
+    }
     let stderr = '';
     let settled = false;
     const finish = (fn) => {
@@ -128,7 +162,7 @@ export function runClaude({ bin = 'claude', model, system, schema, effort, promp
     child.on('close', (code) =>
       finish(() => {
         try {
-          resolve(parseResult(stream ? streamResult(stdout) : stdout));
+          resolve(parseResult(stream || partial ? streamResult(stdout) : stdout, { text: !schema }));
         } catch (e) {
           if (code !== 0 && !stdout.trim()) reject(new ClaudeError('other', `Claude Code exited with code ${code}: ${stderr.trim().slice(0, 400)}`));
           else reject(e);

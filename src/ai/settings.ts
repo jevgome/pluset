@@ -110,5 +110,5 @@ export function createProvider(s: AiSettings): AiProvider {
 /** Applies the effort setting to every request, unless it is 'default'. */
 export function withEffort(provider: AiProvider, effort: EffortSetting): AiProvider {
   if (effort === 'default') return provider;
-  return { ...provider, requestJson: (req) => provider.requestJson({ ...req, effort }) };
+  return { ...provider, requestJson: (req) => provider.requestJson({ ...req, effort }), streamText: (req) => provider.streamText({ ...req, effort }) };
 }

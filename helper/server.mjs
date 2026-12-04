@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
 
-const VERSION = 3;
+const VERSION = 4;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
@@ -95,8 +95,11 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
     if (!tokenMatches(req.headers.authorization, token)) return send(res, 401, { error: 'Missing or wrong helper token.' });
 
     const url = new URL(req.url ?? '/', 'http://localhost');
-    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true });
-    if (req.method !== 'POST' || url.pathname !== '/v1/json') return send(res, 404, { error: 'Not found.' });
+    if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true });
+    // /v1/json: one structured JSON answer. /v1/text: a plain-text answer streamed as
+    // newline-delimited JSON ({"text"} pieces as they are written, then {"done"} or {"error"}).
+    const textMode = url.pathname === '/v1/text';
+    if (req.method !== 'POST' || (url.pathname !== '/v1/json' && !textMode)) return send(res, 404, { error: 'Not found.' });
 
     let body;
     try {
@@ -109,9 +112,10 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
     if (content === null) return send(res, 400, { error: 'Invalid content blocks.' });
     if (!ALLOWED_MODELS.has(model)) return send(res, 400, { error: `Unsupported model "${model}".` });
     if (effort !== undefined && !ALLOWED_EFFORT.has(effort)) return send(res, 400, { error: `Unsupported effort "${effort}".` });
-    if (typeof system !== 'string' || typeof prompt !== 'string' || !schema || typeof schema !== 'object') {
-      return send(res, 400, { error: 'Expected model, system, prompt and schema.' });
+    if (typeof system !== 'string' || typeof prompt !== 'string' || (!textMode && (!schema || typeof schema !== 'object'))) {
+      return send(res, 400, { error: textMode ? 'Expected model, system and prompt.' : 'Expected model, system, prompt and schema.' });
     }
+    const line = (obj) => res.write(`${JSON.stringify(obj)}\n`);
 
     // Stop the run if the extension cancels or closes the connection.
     const controller = new AbortController();
@@ -126,7 +130,13 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
         const media = content ? content.filter((b) => b.type !== 'text').length : 0;
         log(`→ ${model}${effort ? ` (${effort})` : ''}, ${Math.round(prompt.length / 1000)}k chars${media ? `, ${media} image${media === 1 ? '' : 's'}/PDF${media === 1 ? '' : 's'}` : ''}`);
         const started = Date.now();
-        const result = await run({ model, system, schema, effort, prompt, content, signal: controller.signal });
+        if (textMode) {
+          res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+          res.flushHeaders();
+        }
+        const result = textMode
+          ? await run({ model, system, effort, prompt, content, onText: (text) => line({ text }), signal: controller.signal })
+          : await run({ model, system, schema, effort, prompt, content, signal: controller.signal });
         log(`✓ done in ${Math.round((Date.now() - started) / 1000)} s`);
         return result;
       } finally {
@@ -135,11 +145,15 @@ export function createHelper({ token, run = runClaude, log = () => {}, maxParall
     })();
 
     try {
-      send(res, 200, await job);
+      const result = await job;
+      if (!textMode) send(res, 200, result);
+      else if (!res.writableEnded) res.end(`${JSON.stringify({ done: true, text: result.data, model: result.model, usage: result.usage })}\n`);
     } catch (e) {
       const kind = typeof e?.kind === 'string' ? e.kind : 'other';
       log(`✗ ${e.message}`);
-      if (!res.writableEnded) send(res, kind === 'rate_limit' ? 429 : kind === 'cancelled' ? 499 : 502, { error: e.message, kind });
+      if (res.writableEnded) return;
+      if (res.headersSent) res.end(`${JSON.stringify({ error: e.message, kind })}\n`);
+      else send(res, kind === 'rate_limit' ? 429 : kind === 'cancelled' ? 499 : 502, { error: e.message, kind });
     }
   });
 }
