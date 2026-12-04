@@ -24,6 +24,7 @@
     "https://lms.uconn.edu/*",
     "https://huskyct.uconn.edu/*",
     "https://alt-5849b9bae4172.blackboard.com/*",
+    "https://*.prod.files.blackboard.com/*",
     "https://api.anthropic.com/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
