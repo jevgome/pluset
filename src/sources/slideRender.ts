@@ -9,6 +9,8 @@ import type { FileUnit } from './fileUnits';
 export interface SlideConverter {
   url: string;
   token: string;
+  /** Draws slides with the Windows fonts they use (helper version 6 and later). */
+  fonts: boolean;
 }
 
 const CHECK_EVERY = 60_000;
@@ -21,8 +23,8 @@ async function find(): Promise<SlideConverter | null> {
     if (!token) return null;
     const url = (s.helperUrl || DEFAULT_HELPER_URL).replace(/\/+$/, '');
     const res = await fetch(`${url}/health`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) });
-    const body = (await res.json().catch(() => ({}))) as { convert?: boolean };
-    return res.ok && body.convert ? { url, token } : null;
+    const body = (await res.json().catch(() => ({}))) as { convert?: boolean; fonts?: boolean };
+    return res.ok && body.convert ? { url, token, fonts: !!body.fonts } : null;
   } catch {
     return null;
   }
@@ -34,25 +36,31 @@ export function slideConverter(): Promise<SlideConverter | null> {
   return checked.converter;
 }
 
-/** Drawn slides; the number changes when they're laid out differently, so they're redone once. */
-const DRAWN = 'slides3'; // 3: drawn with the Windows fonts the slides use
+/**
+ * How well a deck was drawn, best last: as text; drawn (slides2: the current layout); drawn with
+ * the Windows fonts it uses (slides3). A synced deck is redone when it can be drawn better.
+ */
+const MODES = ['text', 'slides2', 'slides3'];
+const rank = (mode: string) => MODES.indexOf(mode);
 
-/** How a .pptx would be imported right now: drawn slides or "text". */
+/** How a .pptx would be imported right now. */
 export async function slideMode(): Promise<string> {
-  return (await slideConverter()) ? DRAWN : 'text';
+  const c = await slideConverter();
+  return !c ? 'text' : c.fonts ? 'slides3' : 'slides2';
 }
 
 /**
  * Versioning for a synced .pptx whose file fingerprint is `base`: the version also says how it
- * was imported, so slides imported as text are redone once they can be drawn. Drawn slides are
- * kept as they are when they can't be drawn right now (the helper isn't running), and the
- * stored version says what actually happened, so a deck that failed to draw is tried again.
+ * was drawn. A deck already drawn at least as well as `mode` can now is kept (so a sync while the
+ * helper isn't running changes nothing), and the stored version says what actually happened, so a
+ * deck that failed to draw is tried again.
  */
 export function slideVersion(base: string, mode: string, sep = '|') {
+  const prefix = `${base}${sep}`;
   return {
-    version: `${base}${sep}${mode}`,
-    keep: (old: string) => old === `${base}${sep}${DRAWN}`,
-    settle: (unit: FileUnit) => `${base}${sep}${unit.drawn ? DRAWN : 'text'}`,
+    version: prefix + mode,
+    keep: (old: string) => old.startsWith(prefix) && rank(old.slice(prefix.length)) >= rank(mode),
+    settle: (unit: FileUnit) => prefix + (unit.drawn ? mode : 'text'),
   };
 }
 

@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
 import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
 
-const VERSION = 5;
+const VERSION = 6;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
@@ -114,7 +114,8 @@ export function createHelper({ token, run = runClaude, convert = convertToPdf, s
 
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/health') {
-      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()) });
+      // fonts: slides are drawn with the Windows fonts they use, when there are any (version 6).
+      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: true });
     }
     // /v1/convert: a PowerPoint file (raw bytes) in, the same slides as a PDF out.
     if (req.method === 'POST' && url.pathname === '/v1/convert') {
