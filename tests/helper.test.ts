@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { buildArgs, parseResult, runClaude, streamInput, streamResult, textDelta
 // @ts-expect-error plain JS module without types
 import { createHelper, validContent } from '../helper/server.mjs';
 // @ts-expect-error plain JS module without types
-import { convertToPdf, findSoffice } from '../helper/convert.mjs';
+import { convertToPdf, findSoffice, fontConfig, windowsFontDirs } from '../helper/convert.mjs';
 
 describe('buildArgs', () => {
   it('runs tool-less, structured, without session persistence', () => {
@@ -308,7 +308,13 @@ fs.writeFileSync(path.join(out, path.basename(input).replace(/\\.pptx$/, '.pdf')
 
   it('serves conversions to the extension and refuses non-PowerPoint files', async () => {
     const token = 'f'.repeat(32);
-    const server = createHelper({ token, soffice: 'soffice', convert: async ({ bytes }: { bytes: Buffer }) => Buffer.from(`%PDF of ${bytes.length}`) });
+    let env: unknown;
+    const server = createHelper({
+      token,
+      soffice: 'soffice',
+      fonts: async () => ({ FONTCONFIG_FILE: '/x/fonts.conf' }),
+      convert: async (job: { bytes: Buffer; env: unknown }) => ((env = job.env), Buffer.from(`%PDF of ${job.bytes.length}`)),
+    });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' };
@@ -316,11 +322,34 @@ fs.writeFileSync(path.join(out, path.basename(input).replace(/\\.pptx$/, '.pdf')
       const ok = await fetch(`${base}/v1/convert`, { method: 'POST', headers, body: Buffer.from('PK\u0003\u0004abcd') });
       expect(ok.headers.get('content-type')).toBe('application/pdf');
       expect(await ok.text()).toBe('%PDF of 8');
+      expect(env).toEqual({ FONTCONFIG_FILE: '/x/fonts.conf' });
       expect((await fetch(`${base}/v1/convert`, { method: 'POST', headers, body: '<html>' })).status).toBe(400);
       expect((await fetch(`${base}/v1/convert`, { method: 'POST', body: 'PK' })).status).toBe(401);
       expect(await (await fetch(`${base}/health`, { headers })).json()).toMatchObject({ convert: true });
     } finally {
       server.close();
     }
+  });
+});
+
+describe('Windows fonts for slides', () => {
+  it('finds the system, user and Office font folders under a Windows drive', () => {
+    const root = mkdtempSync(join(tmpdir(), 'pluset-drive-'));
+    const make = (...p: string[]) => mkdirSync(join(root, ...p), { recursive: true });
+    make('Windows', 'Fonts');
+    make('Users', 'ana', 'AppData', 'Local', 'Microsoft', 'Windows', 'Fonts');
+    make('Users', 'ana', 'AppData', 'Local', 'Microsoft', 'FontCache', '4', 'CloudFonts');
+    make('Users', 'Public');
+    const local = join(root, 'Users', 'ana', 'AppData', 'Local', 'Microsoft');
+    expect(windowsFontDirs(root)).toEqual([join(root, 'Windows', 'Fonts'), join(local, 'Windows', 'Fonts'), join(local, 'FontCache', '4', 'CloudFonts')]);
+    expect(windowsFontDirs(join(root, 'nothing'))).toEqual([]);
+  });
+
+  it('adds them to the system fonts in a fontconfig file of its own', () => {
+    const conf: string = fontConfig(['/mnt/c/Windows/Fonts', '/a & b'], '/home/u/.cache/pluset/fontconfig');
+    expect(conf).toContain('<include ignore_missing="yes">/etc/fonts/fonts.conf</include>');
+    expect(conf).toContain('<dir>/mnt/c/Windows/Fonts</dir>');
+    expect(conf).toContain('<dir>/a &amp; b</dir>');
+    expect(conf).toContain('<cachedir>/home/u/.cache/pluset/fontconfig</cachedir>');
   });
 });

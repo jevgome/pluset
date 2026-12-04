@@ -35,7 +35,7 @@ export function slideConverter(): Promise<SlideConverter | null> {
 }
 
 /** Drawn slides; the number changes when they're laid out differently, so they're redone once. */
-const DRAWN = 'slides2';
+const DRAWN = 'slides3'; // 3: drawn with the Windows fonts the slides use
 
 /** How a .pptx would be imported right now: drawn slides or "text". */
 export async function slideMode(): Promise<string> {

@@ -12,7 +12,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
-import { convertToPdf, findSoffice } from './convert.mjs';
+import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
 
 const VERSION = 5;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
@@ -82,7 +82,9 @@ export function validContent(content) {
  * Creates the HTTP server. `run`, `convert` and `soffice` (the LibreOffice command, found
  * on first use) are injectable for tests.
  */
-export function createHelper({ token, run = runClaude, convert = convertToPdf, soffice = null, log = () => {}, maxParallel = MAX_PARALLEL }) {
+export function createHelper({ token, run = runClaude, convert = convertToPdf, soffice = null, fonts = prepareFonts, log = () => {}, maxParallel = MAX_PARALLEL }) {
+  // Windows' fonts for the slides, set up on the first conversion (and reused after).
+  let fontEnv = null;
   let office = soffice ? Promise.resolve(soffice) : null;
   const findOffice = async () => {
     office ??= findSoffice();
@@ -134,7 +136,9 @@ export function createHelper({ token, run = runClaude, convert = convertToPdf, s
         if (controller.signal.aborted) throw new ClaudeError('cancelled', 'Cancelled.');
         log(`→ slides to PDF, ${Math.round(bytes.length / 1024)} KB`);
         const started = Date.now();
-        const pdf = await convert({ bin, bytes, signal: controller.signal });
+        fontEnv ??= fonts({ log }).catch(() => ({}));
+        const env = await fontEnv;
+        const pdf = await convert({ bin, bytes, env: Object.keys(env).length ? env : undefined, signal: controller.signal });
         log(`✓ converted in ${Math.round((Date.now() - started) / 1000)} s`);
         return pdf;
       });
