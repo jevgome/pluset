@@ -16,7 +16,15 @@ export interface SyncItem {
    * when it changed). null skips the item (e.g. an empty note). Throwing records a failure
    * and keeps what was there before.
    */
-  prepare(): Promise<{ version: string; label: string; build(): Promise<FileUnit> } | null>;
+  prepare(): Promise<{
+    version: string;
+    label: string;
+    build(): Promise<FileUnit>;
+    /** Whether an import with this other version is still good enough to keep. */
+    keep?(oldVersion: string): boolean;
+    /** The version to store, once built (default: `version`). */
+    settle?(unit: FileUnit): string;
+  } | null>;
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -53,7 +61,7 @@ export async function syncUnits(opts: {
       const prepared = await item.prepare();
       if (!prepared) continue;
       seen.add(item.key);
-      if (old && old.origin!.version === prepared.version) {
+      if (old && (old.origin!.version === prepared.version || prepared.keep?.(old.origin!.version))) {
         res.unchanged!++;
         if (old.order !== order) await updateUnitMeta(space, old.unit, { order });
         continue;
@@ -62,7 +70,7 @@ export async function syncUnits(opts: {
       const label = old?.unit ?? uniqueLabel(prepared.label, labels);
       labels.add(label);
       if (old) await deleteAssets(unitAssets(await loadUnit(space, old.unit)));
-      const meta: UnitMeta = { space, unit: label, title: unit.title, source: sourceId, order, fetchedAt: new Date().toISOString(), origin: { key: item.key, version: prepared.version } };
+      const meta: UnitMeta = { space, unit: label, title: unit.title, source: sourceId, order, fetchedAt: new Date().toISOString(), origin: { key: item.key, version: prepared.settle?.(unit) ?? prepared.version } };
       const section: Section = { space, source: sourceId, unit: label, title: unit.title, zyBook: null, chapter: 0, section: 0, subject: null, blocks: unit.blocks };
       await saveSectionUnit(meta, section);
       if (old) res.updated++;

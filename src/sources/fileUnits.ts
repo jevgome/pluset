@@ -22,6 +22,8 @@ export interface FileUnit {
   blocks: Block[];
   /** Asset URLs created for it (to clean up if the unit is replaced). */
   assets: string[];
+  /** A PowerPoint file: whether its slides were drawn (else imported as text). */
+  drawn?: boolean;
 }
 
 /** Builds blocks with sequential IDs. */
@@ -90,9 +92,14 @@ export async function fileToUnit(file: File, space: string, onProgress: (m: stri
   const label = baseName(file.name);
   const b = new Blocks(space);
   let title = label;
+  let drawn: boolean | undefined;
 
   if (ext === 'pdf') await pdfBlocks(file, b, onProgress);
-  else if (ext === 'pptx') title = (await pptxBlocks(file, b, onProgress)) ?? label;
+  else if (ext === 'pptx') {
+    const deck = await pptxBlocks(file, b, onProgress);
+    title = deck.title ?? label;
+    drawn = deck.drawn;
+  }
   else if (ext === 'docx') {
     const xml = await readZip(await file.arrayBuffer())?.text('word/document.xml');
     if (!xml) throw new Error(`${file.name} isn't a readable Word document.`);
@@ -108,7 +115,7 @@ export async function fileToUnit(file: File, space: string, onProgress: (m: stri
     throw new Error(`Pluset can't read .${ext} files yet. Use PDF, PowerPoint (.pptx), Word (.docx), markdown, text or images.`);
   }
   if (!b.list.length) throw new Error(`No content could be read from ${file.name}.`);
-  return { label, title, blocks: b.list, assets: b.assets };
+  return { label, title, blocks: b.list, assets: b.assets, ...(drawn === undefined ? {} : { drawn }) };
 }
 
 /** Pasted text (markdown welcome) as a unit. */
@@ -235,7 +242,7 @@ export function pptxParagraphs(xml: string): string[] {
  * slide itself, with its text tucked under it (still read by search and the AI); otherwise
  * as its text and the pictures on it.
  */
-async function pptxBlocks(file: File, b: Blocks, onProgress: (m: string) => void): Promise<string | null> {
+async function pptxBlocks(file: File, b: Blocks, onProgress: (m: string) => void): Promise<{ title: string | null; drawn: boolean }> {
   const converter = await slideConverter();
   let pdf: ArrayBuffer | null = null;
   if (converter) {
@@ -245,7 +252,8 @@ async function pptxBlocks(file: File, b: Blocks, onProgress: (m: string) => void
       return null;
     });
   }
-  return pdf ? withPdf(pdf, (doc) => pptxContent(file, b, onProgress, doc)) : pptxContent(file, b, onProgress, null);
+  const title = pdf ? await withPdf(pdf, (doc) => pptxContent(file, b, onProgress, doc)) : await pptxContent(file, b, onProgress, null);
+  return { title, drawn: b.list.some((x) => x.kind === 'container' && x.variant === 'Slide') };
 }
 
 async function pptxContent(file: File, b: Blocks, onProgress: (m: string) => void, doc: PdfDoc | null): Promise<string | null> {

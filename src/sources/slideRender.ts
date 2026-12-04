@@ -4,6 +4,7 @@
 
 import { DEFAULT_HELPER_URL } from '../ai/claudeCode';
 import { loadSettings } from '../ai/settings';
+import type { FileUnit } from './fileUnits';
 
 export interface SlideConverter {
   url: string;
@@ -33,13 +34,26 @@ export function slideConverter(): Promise<SlideConverter | null> {
   return checked.converter;
 }
 
-/**
- * How a .pptx would be imported right now: drawn slides ("slides2") or "text". Sources add it to a file's
- * version, so slides imported as text are imported again once slides can be shown.
- */
+/** Drawn slides; the number changes when they're laid out differently, so they're redone once. */
+const DRAWN = 'slides2';
+
+/** How a .pptx would be imported right now: drawn slides or "text". */
 export async function slideMode(): Promise<string> {
-  // The number changes when drawn slides are laid out differently, so they're redone.
-  return (await slideConverter()) ? 'slides2' : 'text';
+  return (await slideConverter()) ? DRAWN : 'text';
+}
+
+/**
+ * Versioning for a synced .pptx whose file fingerprint is `base`: the version also says how it
+ * was imported, so slides imported as text are redone once they can be drawn. Drawn slides are
+ * kept as they are when they can't be drawn right now (the helper isn't running), and the
+ * stored version says what actually happened, so a deck that failed to draw is tried again.
+ */
+export function slideVersion(base: string, mode: string, sep = '|') {
+  return {
+    version: `${base}${sep}${mode}`,
+    keep: (old: string) => old === `${base}${sep}${DRAWN}`,
+    settle: (unit: FileUnit) => `${base}${sep}${unit.drawn ? DRAWN : 'text'}`,
+  };
 }
 
 /** The PowerPoint file as a PDF, one page per slide (hidden slides left out). */
