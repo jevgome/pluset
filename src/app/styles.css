@@ -99,13 +99,24 @@ button.is-busy::before {
   flex: 1; text-align: left; background: none; border: 1px solid transparent; color: var(--text);
   font-weight: 400; padding: 5px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.library__open:hover { background: var(--surface-2); }
-.library__open[aria-current='true'] { background: var(--surface-2); border-color: var(--border); }
+/* "button." keeps these above the app-wide button hover and press styles. */
+button.library__open:not(:disabled):hover { background: var(--surface-2); border-color: transparent; }
+button.library__open:not(:disabled):active { transform: none; box-shadow: none; background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); }
+/* The open item: tinted in the accent color, with a bar on its left edge. */
+button.library__open[aria-current='true'],
+button.library__open[aria-current='true']:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--text); font-weight: 600;
+}
+button.library__open[aria-current='true'] .library__num { color: var(--accent); }
 .library__num { font-weight: 600; font-variant-numeric: tabular-nums; }
 .library__delete {
   background: none; border: none; color: var(--muted); font-size: 1.1rem; padding: 2px 8px; font-weight: 400;
 }
-.library__delete:hover { color: var(--error); }
+button.library__delete:not(:disabled):hover { background: none; color: var(--error); }
+button.library__delete:not(:disabled):active { box-shadow: none; }
 
 .import { margin-top: 8px; }
 .link-button { color: var(--accent); cursor: pointer; font-size: 0.875rem; text-decoration: underline; }
@@ -205,6 +216,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .zy-practice__levels { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .zy-practice__level { background: transparent; color: var(--text); border-color: var(--border); font-weight: 500; padding: 4px 10px; }
 .zy-practice__level[aria-pressed='true'] { border-color: var(--challenge); color: var(--challenge); font-weight: 700; }
+button.zy-practice__start:not(:disabled):hover { background: color-mix(in srgb, var(--challenge) 82%, #000); border-color: color-mix(in srgb, var(--challenge) 82%, #000); }
+button.zy-practice__level:not(:disabled):hover { background: var(--surface-2); border-color: var(--challenge); }
 .zy-practice__problem { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; }
 .zy-practice__problem:empty { display: none; }
 .zy-practice__slot { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }

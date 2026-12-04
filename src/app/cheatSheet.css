@@ -50,6 +50,7 @@
   border: 1px solid #b42318; background: #fff; color: #b42318; cursor: pointer;
 }
 .cs-item:hover .cs-remove, .cs-remove:focus-visible { display: block; }
+button.cs-remove:not(:disabled):hover { background: #fef3f2; border-color: #b42318; }
 .cs-page--over { outline: 3px dashed #b42318; outline-offset: -3px; }
 .cs-over-label {
   position: absolute; top: 4px; right: 8px; z-index: 1;
