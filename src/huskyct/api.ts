@@ -5,6 +5,9 @@
 import { mapLimited } from '../ai/parallel';
 
 export const HUSKYCT_HOSTS = ['https://lms.uconn.edu', 'https://huskyct.uconn.edu'];
+// HuskyCT redirects file downloads (bbcswebdav links) to Blackboard's file host for UConn,
+// alt-5849b9bae4172.blackboard.com. Its CORS headers refuse requests sent with a login, so the
+// extension has host permission for it in public/manifest.json.
 // A local stand-in server is allowed for testing.
 const allowedHost = (origin: string) => HUSKYCT_HOSTS.includes(origin) || /^http:\/\/127\.0\.0\.1:\d+$/.test(origin);
 
