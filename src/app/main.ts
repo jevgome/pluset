@@ -297,17 +297,24 @@ addFilesBtn.addEventListener('click', () => {
 
 /* ---------- Library ---------- */
 
+/** Redraws the library, keeping the sidebar scrolled where it was. */
 async function refreshLibrary() {
-  libraryEl.replaceChildren();
-  if (!space) return;
+  if (!space) return void libraryEl.replaceChildren();
   const units = await listUnits(space.id);
+  const out = libraryContent(space, units);
+  // Swapped in one go (not emptied first), so the sidebar keeps its height and scroll position.
+  const sidebar = libraryEl.closest<HTMLElement>('.sidebar');
+  const top = sidebar?.scrollTop ?? 0;
+  libraryEl.replaceChildren(...out);
+  if (sidebar) sidebar.scrollTop = top;
+}
+
+function libraryContent(space: Space, units: UnitMeta[]): Node[] {
+  const out: Node[] = [];
   const present = new Set(units.map((u) => u.unit));
   for (const k of selected) if (!present.has(k)) selected.delete(k);
   updateButtons();
-  if (!units.length) {
-    libraryEl.append(h('p', { class: 'hint' }, 'Nothing here yet. Sync a source or add files.'));
-    return;
-  }
+  if (!units.length) return [h('p', { class: 'hint' }, 'Nothing here yet. Sync a source or add files.')];
   const bySource = new Map<string, UnitMeta[]>();
   for (const u of units) bySource.set(u.source, [...(bySource.get(u.source) ?? []), u]);
 
@@ -350,8 +357,9 @@ async function refreshLibrary() {
       list.append(h('li', {}, box, open, del));
     }
     syncAll();
-    libraryEl.append(h('label', { class: 'library__book' }, all, name), list);
+    out.push(h('label', { class: 'library__book' }, all, name), list);
   }
+  return out;
 }
 
 /* ---------- Reading position ---------- */
