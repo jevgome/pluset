@@ -14,7 +14,8 @@ describe('versions of synced slide decks', () => {
   });
 
   it('redraws decks that can now be drawn better, and changed files', () => {
-    const v = slideVersion('xid-1|deck.pptx', 'slides3');
+    const v = slideVersion('xid-1|deck.pptx', 'slides4');
+    expect(v.keep('xid-1|deck.pptx|slides3')).toBe(false);
     expect(v.keep('xid-1|deck.pptx|text')).toBe(false);
     expect(v.keep('xid-1|deck.pptx|slides2')).toBe(false);
     expect(v.keep('xid-1|deck.pptx|slides')).toBe(false);

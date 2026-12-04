@@ -9,8 +9,11 @@ import type { FileUnit } from './fileUnits';
 export interface SlideConverter {
   url: string;
   token: string;
-  /** Draws slides with the Windows fonts they use (helper version 6 and later). */
-  fonts: boolean;
+  /**
+   * Draws slides with the Windows fonts they use: 0 no, 1 yes (helper version 6), 2 yes, reliably
+   * (version 7: before it, decks could be labeled as drawn with them when they weren't).
+   */
+  fonts: number;
 }
 
 const CHECK_EVERY = 60_000;
@@ -23,8 +26,8 @@ async function find(): Promise<SlideConverter | null> {
     if (!token) return null;
     const url = (s.helperUrl || DEFAULT_HELPER_URL).replace(/\/+$/, '');
     const res = await fetch(`${url}/health`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) });
-    const body = (await res.json().catch(() => ({}))) as { convert?: boolean; fonts?: boolean };
-    return res.ok && body.convert ? { url, token, fonts: !!body.fonts } : null;
+    const body = (await res.json().catch(() => ({}))) as { convert?: boolean; fonts?: boolean | number };
+    return res.ok && body.convert ? { url, token, fonts: Number(body.fonts ?? 0) } : null;
   } catch {
     return null;
   }
@@ -38,15 +41,16 @@ export function slideConverter(): Promise<SlideConverter | null> {
 
 /**
  * How well a deck was drawn, best last: as text; drawn (slides2: the current layout); drawn with
- * the Windows fonts it uses (slides3). A synced deck is redone when it can be drawn better.
+ * the Windows fonts it uses (slides3, which an older helper could claim wrongly; slides4). A synced
+ * deck is redone when it can be drawn better.
  */
-const MODES = ['text', 'slides2', 'slides3'];
+const MODES = ['text', 'slides2', 'slides3', 'slides4'];
 const rank = (mode: string) => MODES.indexOf(mode);
 
 /** How a .pptx would be imported right now. */
 export async function slideMode(): Promise<string> {
   const c = await slideConverter();
-  return !c ? 'text' : c.fonts ? 'slides3' : 'slides2';
+  return !c ? 'text' : (['slides2', 'slides3', 'slides4'][c.fonts] ?? 'slides4');
 }
 
 /**

@@ -2,7 +2,7 @@
 // slide as it looks in PowerPoint. Optional: without LibreOffice, slides are imported as text.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -68,37 +68,91 @@ export function fontConfig(dirs, cacheDir) {
   ].join('\n');
 }
 
+const FONT_FILE = /\.(ttf|ttc|otf)$/i;
+
 /**
- * Lets LibreOffice use Windows' fonts (only for the helper's conversions; nothing else changes):
- * writes a fontconfig file and builds its cache (slow the first time, about 20 s). Resolves to
- * the environment for LibreOffice, or {} when there are no Windows fonts to add.
+ * Copies the font files of `dirs` into `into` (one subfolder per folder), only those that are new
+ * or changed, and drops copies whose original is gone. LibreOffice reads fonts many times per
+ * conversion, and reading them from the Windows drive is slow from WSL (a deck took 30 s, not 5).
+ * Returns the local folders and how many files were copied.
  */
-export function prepareFonts({ dirs = windowsFontDirs(), base = join(homedir(), '.cache', 'pluset'), log = () => {} } = {}) {
-  if (!dirs.length) return Promise.resolve({});
-  mkdirSync(base, { recursive: true });
-  const file = join(base, 'fonts.conf');
-  writeFileSync(file, fontConfig(dirs, join(base, 'fontconfig')));
-  const env = { ...process.env, FONTCONFIG_FILE: file };
-  return new Promise((resolve) => {
-    const child = spawn('fc-cache', [], { env, stdio: 'ignore' });
-    child.on('error', () => resolve(env)); // no fc-cache: LibreOffice builds the cache itself
-    child.on('close', () => {
-      log(`Slides use your Windows fonts (${dirs.length} font folder${dirs.length === 1 ? '' : 's'}).`);
-      resolve(env);
-    });
+export function copyFonts(dirs, into) {
+  let copied = 0;
+  const local = dirs.map((dir, i) => {
+    const target = join(into, String(i));
+    mkdirSync(target, { recursive: true });
+    const names = new Set(list(dir).filter((n) => FONT_FILE.test(n)));
+    for (const name of names) {
+      try {
+        const from = statSync(join(dir, name));
+        const to = join(target, name);
+        const have = existsSync(to) ? statSync(to) : null;
+        if (have && have.size === from.size && Math.abs(have.mtimeMs - from.mtimeMs) < 2000) continue;
+        copyFileSync(join(dir, name), to);
+        utimesSync(to, from.atime, from.mtime);
+        copied++;
+      } catch {
+        /* unreadable font: skip it */
+      }
+    }
+    for (const name of list(target)) if (!names.has(name)) rmSync(join(target, name), { force: true });
+    return target;
   });
+  for (const name of list(into)) if (!/^\d+$/.test(name) || Number(name) >= dirs.length) rmSync(join(into, name), { recursive: true, force: true });
+  return { local, copied };
 }
 
 /**
- * Converts one .pptx (bytes) to PDF bytes. Runs in an empty temporary directory with its own
- * LibreOffice profile, so it never touches (or waits on) a LibreOffice the user has open.
+ * Lets LibreOffice use Windows' fonts (only for the helper's conversions; nothing else changes):
+ * copies them into `base`/fonts (about 800 MB, the first time only), writes a fontconfig file for
+ * them and builds its cache. Resolves to the environment for LibreOffice, or {} when there are no
+ * Windows fonts to add.
  */
-export function convertToPdf({ bin, bytes, env, signal, timeoutMs = 3 * 60_000 }) {
+export async function prepareFonts({ dirs = windowsFontDirs(), base = join(homedir(), '.cache', 'pluset'), log = () => {} } = {}) {
+  if (!dirs.length) return {};
+  mkdirSync(base, { recursive: true });
+  const fonts = join(base, 'fonts');
+  if (!existsSync(fonts)) log('Copying your Windows fonts for drawing slides (first time only, about a minute)…');
+  const { local, copied } = copyFonts(dirs, fonts);
+  const file = join(base, 'fonts.conf');
+  writeFileSync(file, fontConfig(local, join(base, 'fontconfig')));
+  const env = { ...process.env, FONTCONFIG_FILE: file };
+  await new Promise((resolve) => {
+    const child = spawn('fc-cache', [], { env, stdio: 'ignore' });
+    child.on('error', resolve); // no fc-cache: LibreOffice builds the cache itself
+    child.on('close', resolve);
+  });
+  log(`Slides use your Windows fonts${copied ? ` (${copied} font file${copied === 1 ? '' : 's'} copied)` : ''}.`);
+  return env;
+}
+
+/**
+ * Converts one .pptx (bytes) to PDF bytes, in an empty temporary directory. LibreOffice runs with
+ * a profile of its own (`profile`, or a new one), so it never touches (or waits on) a LibreOffice
+ * the user has open. Conversions with the same profile must run one at a time.
+ */
+export async function convertToPdf({ bin, bytes, env, profile, signal, timeoutMs = 3 * 60_000 }) {
+  if (!profile) return convertOnce({ bin, bytes, env, signal, timeoutMs });
+  try {
+    return await convertOnce({ bin, bytes, env, profile, signal, timeoutMs });
+  } catch (e) {
+    if (e.kind === 'cancelled' || e.kind === 'not_found') throw e;
+    // A kept profile can be left broken (e.g. by a cancelled run): start it over and try once more.
+    rmSync(profile, { recursive: true, force: true });
+    return convertOnce({ bin, bytes, env, profile, signal, timeoutMs });
+  }
+}
+
+/**
+ * One conversion. `profile`: the LibreOffice profile folder to use (kept between conversions,
+ * which skips LibreOffice's first-start setup); default: a new one, removed after.
+ */
+function convertOnce({ bin, bytes, env, profile, signal, timeoutMs }) {
   return new Promise((resolve, reject) => {
     const dir = mkdtempSync(join(tmpdir(), 'pluset-slides-'));
     const input = join(dir, 'slides.pptx');
     writeFileSync(input, bytes);
-    const args = ['--headless', '--norestore', `-env:UserInstallation=${pathToFileURL(join(dir, 'profile')).href}`, '--convert-to', 'pdf', '--outdir', dir, input];
+    const args = ['--headless', '--norestore', `-env:UserInstallation=${pathToFileURL(profile ?? join(dir, 'profile')).href}`, '--convert-to', 'pdf', '--outdir', dir, input];
     const child = spawn(bin, args, { cwd: dir, env, stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     let settled = false;

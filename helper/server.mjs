@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
 import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
 
-const VERSION = 6;
+const VERSION = 7;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
@@ -86,6 +86,8 @@ export function validContent(content) {
 export function createHelper({ token, run = runClaude, convert = convertToPdf, soffice = null, fonts = prepareFonts, log = () => {}, maxParallel = MAX_PARALLEL }) {
   // Windows' fonts for the slides, set up on the first conversion (and reused after).
   let fontEnv = null;
+  // One LibreOffice profile for every conversion (they run one at a time).
+  const officeProfile = join(homedir(), '.cache', 'pluset', 'libreoffice');
   let office = soffice ? Promise.resolve(soffice) : null;
   const findOffice = async () => {
     office ??= findSoffice();
@@ -115,8 +117,9 @@ export function createHelper({ token, run = runClaude, convert = convertToPdf, s
 
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/health') {
-      // fonts: slides are drawn with the Windows fonts they use, when there are any (version 6).
-      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: true });
+      // fonts: slides are drawn with the Windows fonts they use, when there are any (2: since version 7,
+      // when that was made reliable; version 6 reported true).
+      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: 2 });
     }
     // /v1/convert: a PowerPoint file (raw bytes) in, the same slides as a PDF out.
     if (req.method === 'POST' && url.pathname === '/v1/convert') {
@@ -140,7 +143,7 @@ export function createHelper({ token, run = runClaude, convert = convertToPdf, s
         const started = Date.now();
         fontEnv ??= fonts({ log }).catch(() => ({}));
         const env = await fontEnv;
-        const pdf = await convert({ bin, bytes, env: Object.keys(env).length ? env : undefined, signal: controller.signal });
+        const pdf = await convert({ bin, bytes, env: Object.keys(env).length ? env : undefined, profile: officeProfile, signal: controller.signal });
         log(`✓ converted in ${Math.round((Date.now() - started) / 1000)} s`);
         return pdf;
       });

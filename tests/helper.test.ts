@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { buildArgs, parseResult, runClaude, streamInput, streamResult, textDelta
 // @ts-expect-error plain JS module without types
 import { createHelper, validContent } from '../helper/server.mjs';
 // @ts-expect-error plain JS module without types
-import { convertToPdf, findSoffice, fontConfig, windowsFontDirs } from '../helper/convert.mjs';
+import { convertToPdf, copyFonts, findSoffice, fontConfig, windowsFontDirs } from '../helper/convert.mjs';
 
 describe('buildArgs', () => {
   it('runs tool-less, structured, without session persistence', () => {
@@ -351,5 +351,52 @@ describe('Windows fonts for slides', () => {
     expect(conf).toContain('<dir>/mnt/c/Windows/Fonts</dir>');
     expect(conf).toContain('<dir>/a &amp; b</dir>');
     expect(conf).toContain('<cachedir>/home/u/.cache/pluset/fontconfig</cachedir>');
+  });
+});
+
+describe('copying Windows fonts', () => {
+  it('copies new and changed font files, and drops copies whose original is gone', () => {
+    const src = mkdtempSync(join(tmpdir(), 'pluset-winfonts-'));
+    const into = join(mkdtempSync(join(tmpdir(), 'pluset-local-')), 'fonts');
+    writeFileSync(join(src, 'aptos.ttf'), 'A');
+    writeFileSync(join(src, 'msgothic.ttc'), 'B');
+    writeFileSync(join(src, 'readme.txt'), 'not a font');
+    const first = copyFonts([src], into);
+    expect(first).toEqual({ local: [join(into, '0')], copied: 2 });
+    expect(readdirSync(join(into, '0')).sort()).toEqual(['aptos.ttf', 'msgothic.ttc']);
+    expect(copyFonts([src], into).copied).toBe(0); // unchanged: nothing copied again
+    writeFileSync(join(src, 'aptos.ttf'), 'AA');
+    rmSync(join(src, 'msgothic.ttc'));
+    expect(copyFonts([src], into).copied).toBe(1);
+    expect(readdirSync(join(into, '0'))).toEqual(['aptos.ttf']);
+    expect(readFileSync(join(into, '0', 'aptos.ttf'), 'utf8')).toBe('AA');
+  });
+
+  it('keeps using a LibreOffice profile, and starts it over if a conversion fails', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pluset-office2-'));
+    const fake = join(dir, 'soffice');
+    // Fails once if the profile holds a "broken" marker; records each profile it was given.
+    writeFileSync(
+      fake,
+      `#!/usr/bin/env node
+const fs = require('fs'), path = require('path');
+const args = process.argv.slice(2);
+const profile = decodeURIComponent(args.find((a) => a.startsWith('-env:UserInstallation=')).split('file://')[1]);
+fs.mkdirSync(profile, { recursive: true });
+if (fs.existsSync(path.join(profile, 'broken'))) process.exit(1);
+fs.appendFileSync(path.join(profile, 'runs'), 'x');
+const out = args[args.indexOf('--outdir') + 1];
+fs.writeFileSync(path.join(out, 'slides.pdf'), '%PDF');
+`,
+    );
+    chmodSync(fake, 0o755);
+    const profile = join(dir, 'profile');
+    const bytes = Buffer.from('PK');
+    await convertToPdf({ bin: fake, bytes, profile });
+    await convertToPdf({ bin: fake, bytes, profile });
+    expect(readFileSync(join(profile, 'runs'), 'utf8')).toBe('xx'); // the same profile both times
+    writeFileSync(join(profile, 'broken'), '');
+    expect((await convertToPdf({ bin: fake, bytes, profile })).toString()).toBe('%PDF');
+    expect(readFileSync(join(profile, 'runs'), 'utf8')).toBe('x'); // started over
   });
 });
