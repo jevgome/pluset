@@ -1,5 +1,6 @@
-// Makes the words on a drawn slide selectable, like a PDF reader: invisible text laid over the
-// picture where each word is drawn (positions recorded at import, src/sources/fileUnits.ts).
+// Drawn slides and PDF pages in the viewer. Their words are selectable like a PDF reader: invisible
+// text laid over the picture where each word is drawn (positions recorded at import,
+// src/sources/fileUnits.ts). Speaker notes open from an icon beside the slide.
 
 import { getAsset } from '../core/assets';
 import type { TextLayer } from '../sources/fileUnits';
@@ -48,16 +49,49 @@ function layerEl(layer: TextLayer): HTMLElement {
   return el;
 }
 
-/** Lays selectable text over each slide picture in `root` that has its word positions. */
-export function addTextLayers(root: HTMLElement): void {
-  for (const img of root.querySelectorAll<HTMLImageElement>('img[data-text-layer]')) {
-    const url = img.dataset.textLayer!;
-    const page = document.createElement('div');
-    page.className = 'slide-page';
-    img.replaceWith(page);
-    page.append(img);
+const BUBBLE =
+  '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M5 3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7.6l-4.7 3.6A1 1 0 0 1 5 20.8V18a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm2 5.5a1 1 0 0 0 0 2h10a1 1 0 1 0 0-2H7Zm0 4a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2H7Z"/></svg>';
+
+/**
+ * Lays out a drawn slide (or PDF page) in `body`: its words selectable on the picture, and its
+ * speaker notes behind a speech-bubble icon to the right, which opens leftward over the slide on
+ * hover. `notesColumn` keeps that column even without notes, so a deck's slides line up.
+ */
+export function setUpSlide(body: HTMLElement, notesColumn: boolean): void {
+  const img = body.querySelector<HTMLImageElement>(':scope > img');
+  if (!img) return;
+  const page = document.createElement('div');
+  page.className = 'slide-page';
+  img.replaceWith(page);
+  page.append(img);
+  const url = img.dataset.textLayer;
+  if (url) {
     void load(url).then((layer) => {
       if (layer?.items.length) page.append(layerEl(layer));
     });
   }
+
+  const notes = body.querySelector<HTMLElement>(':scope > .slide-notes');
+  if (!notes && !notesColumn) return;
+  const row = document.createElement('div');
+  row.className = 'slide-row';
+  page.replaceWith(row);
+  const col = document.createElement('div');
+  col.className = 'slide-notes-col';
+  row.append(page, col);
+  if (!notes) return;
+  notes.remove();
+  notes.querySelector(':scope > b:first-child')?.remove(); // the "Notes:" label
+  const tip = document.createElement('div');
+  tip.className = 'slide-notes-tip';
+  tip.tabIndex = 0;
+  tip.setAttribute('aria-label', 'Speaker notes');
+  const icon = document.createElement('span');
+  icon.className = 'slide-notes-icon';
+  icon.innerHTML = BUBBLE;
+  const text = document.createElement('div');
+  text.className = 'slide-notes-text';
+  text.append(...notes.childNodes);
+  tip.append(icon, text);
+  col.append(tip);
 }
