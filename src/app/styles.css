@@ -129,8 +129,11 @@ button.library__delete:not(:disabled):active { box-shadow: none; }
 /* ---------- Section content ---------- */
 
 .zy-section { max-width: 820px; margin: 0 auto; }
-/* Stays at the top of the viewer while the item scrolls under it. */
-.zy-section__title { position: sticky; top: calc(-1 * var(--viewer-top, 0px)); z-index: 10; margin: calc(-1 * var(--viewer-top, 0px)) 0 4px; padding: var(--viewer-top, 0px) 0 8px; background: var(--bg); font-size: 1.5rem; }
+/* Stays at the top of the viewer while the item scrolls under it, centered in its band. */
+.zy-section__title {
+  position: sticky; top: calc(-1 * var(--viewer-top, 0px)); z-index: 10; margin: calc(12px - var(--viewer-top, 0px)) 0 4px;
+  padding: 12px 0; background: var(--bg); font-size: 1.5rem;
+}
 .zy-section__title--paged { display: flex; align-items: center; gap: 12px; }
 .zy-section__name { flex: 1; min-width: 0; }
 .pager { display: flex; align-items: center; gap: 6px; flex: none; font-size: 0.95rem; font-weight: normal; }
