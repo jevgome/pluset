@@ -262,14 +262,25 @@ async function pdfBlocks(file: File, b: Blocks, onProgress: (m: string) => void)
   await withPdf(await file.arrayBuffer(), async (doc) => {
     for (let n = 1; n <= doc.numPages; n++) {
       onProgress(`${file.name}: page ${n} of ${doc.numPages}`);
-      const { image, lines } = await pdfPage(doc, n);
+      const { image, lines, layer } = await pdfPage(doc, n);
       const heading = lines[0] && lines[0].length < 90 ? lines[0] : '';
-      b.html(`<h3>Page ${n}${heading ? `: ${escape(heading)}` : ''}</h3>`);
-      if (image) await b.figure(image, `Page ${n}`, heading);
-      b.html(lines.map((l) => `<p>${escape(l)}</p>`).join('\n'));
+      const text = lines.map((l) => `<p>${escape(l)}</p>`).join('\n');
+      // Pages one after another like a PDF reader, their text selectable on the page and
+      // also folded away under it (for search and the AI); without a picture, just the text.
+      if (image) await b.slide(image, `Page ${n}`, heading, text ? `<details class="slide-text"><summary>Page text</summary>${text}</details>` : '', layer);
+      else {
+        b.html(`<h3>Page ${n}${heading ? `: ${escape(heading)}` : ''}</h3>`);
+        b.html(text);
+      }
     }
   });
 }
+
+/**
+ * Versioning for a synced PDF whose file fingerprint is `base`: also says how its pages are
+ * shown, so PDFs imported before their text was selectable on the page are redone once.
+ */
+export const pdfVersion = (base: string, sep = '|') => `${base}${sep}pages2`;
 
 /* ---------- PowerPoint: slide text, speaker notes and pictures, in slide order ---------- */
 
