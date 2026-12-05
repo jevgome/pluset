@@ -279,3 +279,41 @@ export async function courseFromOpenTab(): Promise<CourseRef | null> {
   }
   return null;
 }
+
+/**
+ * The files of the HuskyCT page at `pageUrl` (for Ask about the whole page): the content item
+ * it shows (an Ultra document, an item, a folder) with its attachments and embedded files,
+ * and those of the items directly inside it. Links on the course's own host; [] for a page
+ * that isn't a course item.
+ */
+export async function pageFiles(pageUrl: string, max = 8): Promise<{ name: string; url: string }[]> {
+  const ref = parseCourseLink(pageUrl);
+  if (!ref) return [];
+  const url = new URL(pageUrl);
+  const ids = [...(url.pathname + url.search + url.hash).matchAll(/_\d+_\d+/g)].map((m) => m[0]).filter((id) => id !== ref.courseId);
+  const contentId = /[?&#]content_id=(_\d+_\d+)/.exec(url.search + url.hash)?.[1] ?? ids[ids.length - 1];
+  if (!contentId) return [];
+  const base = `${API}/v1/courses/${ref.courseId}/contents`;
+  const item = await getJson<BbContent>(ref, `${base}/${contentId}`);
+  const items = [item];
+  if (isFolder(item)) {
+    const children = await getAll<BbContent>(ref, `${base}/${contentId}/children?limit=200`).catch(() => []);
+    items.push(...children.filter((c) => c.availability?.available !== 'No'));
+  }
+  const out: { name: string; url: string }[] = [];
+  const seen = new Set<string>();
+  const add = (name: string, link: string) => {
+    if (out.length < max && !seen.has(link)) {
+      seen.add(link);
+      out.push({ name, url: link });
+    }
+  };
+  for (const c of items) {
+    if (out.length >= max) break;
+    for (const e of embeddedFiles(c.body ?? '', ref.host)) add(e.fileName, e.url);
+    if (c.title === 'ultraDocumentBody' || !FILE_HANDLERS.test(c.contentHandler?.id ?? '')) continue;
+    const atts = await getAll<{ id: string; fileName?: string }>(ref, `${base}/${c.id}/attachments`).catch(() => []);
+    for (const a of atts) add(a.fileName || c.title || 'attachment', `${ref.host}${base}/${c.id}/attachments/${a.id}/download`);
+  }
+  return out;
+}

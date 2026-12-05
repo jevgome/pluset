@@ -346,5 +346,5 @@ if (!(window as unknown as { plusetAnswers?: boolean }).plusetAnswers) {
   (window as unknown as { plusetAnswers?: boolean }).plusetAnswers = true;
   start();
   // "Ask about a selection" works on every zyBooks page, not just sections.
-  if (window === window.top) startAsk({ shortcut: 'Alt+Shift+A' });
+  if (window === window.top) startAsk();
 }

@@ -191,18 +191,22 @@ too. Turn off "Send figure images and PDFs" in AI settings to send only the file
 
 ## Ask about a selection
 
-On zyBooks pages and in the Pluset app (sections, summaries, cheat sheets, practice problems and
-their solutions), click the **Ask** button in the bottom-right corner, or press **Alt+Shift+A**, then
-drag a box around anything you have a question about. A small window opens next to it: type your
-question and press Enter. The answer comes from the model chosen in AI settings, and you can keep
-asking follow-ups about the same selection. Drag the window by its title bar; the select icon in it
-starts a new selection.
+On zyBooks pages, HuskyCT pages and in the Pluset app (sections, summaries, cheat sheets, practice
+problems and their solutions), click the **Ask** button in the bottom-right corner, or press
+**Alt+Shift+Q**. Then either drag a box around anything you have a question about, or just start
+typing to ask about the whole page. A small window opens: finish your question and press Enter. The
+answer comes from the model chosen in AI settings, and you can keep asking follow-ups. Drag the
+window by its title bar; the select icon in it starts a new selection.
 
 What the AI gets: the text and formulas inside your box (read from the page, so formulas arrive as
-their LaTeX), the text around it for context, and, when you start with **Alt+Shift+A**, a screenshot
-of the box. Chrome only lets extensions screenshot a tab after their own shortcut or toolbar
-action, so the on-page button sends text only. To change the shortcut, go to
-`chrome://extensions/shortcuts`.
+their LaTeX), the text around it for context, and, when you start with **Alt+Shift+Q**, a screenshot
+of the box. For the whole page, it gets all of the page's text, a screenshot of what's on screen,
+and the text of the files attached to or linked from the page (on HuskyCT: the item's attachments
+and the PDF, PowerPoint and Word files it links to, up to 8, downloaded with your HuskyCT login).
+
+Chrome only lets extensions screenshot a tab after their own shortcut or toolbar action, so the
+on-page button sends text only. To change the shortcut, go to `chrome://extensions/shortcuts`. (It
+used to be Alt+Shift+A, which Chrome keeps for itself, so it never worked.)
 
 ## Show answer buttons on zyBooks pages
 

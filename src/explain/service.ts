@@ -11,6 +11,7 @@ import { scanLocalStorageForTokens } from '../zybooks/session';
 import { matchInput } from '../engine/match';
 import type { MatchResult } from '../engine/runtime';
 import type { OffscreenMatchRequest } from '../offscreen/main';
+import { ensureOffscreen } from '../offscreen/open';
 import { challengeRefs, explainItems } from './items';
 import type { ExplainRequest, ItemsResponse, SectionRef, SolveResponse } from './messages';
 import { solvedLevels } from './solve';
@@ -43,23 +44,6 @@ async function loadSection(ref: SectionRef, tabId: number | undefined, refresh: 
 async function items(req: Extract<ExplainRequest, { type: 'pluset:explain:items' }>, tabId: number | undefined): Promise<ItemsResponse> {
   const { section, fetchedAt } = await loadSection(req, tabId, req.refresh === true);
   return { ok: true, title: section.title, items: explainItems(section), challenges: challengeRefs(section), fetchedAt };
-}
-
-let offscreen: Promise<void> | null = null;
-
-function ensureOffscreen(): Promise<void> {
-  offscreen ??= (async () => {
-    if (await chrome.offscreen.hasDocument()) return;
-    await chrome.offscreen.createDocument({
-      url: 'offscreen.html',
-      reasons: [chrome.offscreen.Reason.WORKERS],
-      justification: 'Runs the book’s Python code for challenge activities in a worker.',
-    });
-  })().catch((e: unknown) => {
-    offscreen = null;
-    throw e;
-  });
-  return offscreen;
 }
 
 /** The service worker can be stopped while it waits on a long request; API calls keep it alive. */

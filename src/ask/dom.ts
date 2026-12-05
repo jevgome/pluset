@@ -134,6 +134,58 @@ function textOf(root: Element, ignore: string): string {
   return out.join('');
 }
 
+/** The documents of the page: this one and the frames it shows from its own site (HuskyCT's older pages use frames). */
+function documents(): Document[] {
+  const docs: Document[] = [document];
+  for (let i = 0; i < docs.length && docs.length < 12; i++) {
+    for (const f of docs[i]!.querySelectorAll('iframe, frame')) {
+      try {
+        const d = (f as HTMLIFrameElement).contentDocument;
+        if (d?.body) docs.push(d);
+      } catch {
+        /* another site's frame */
+      }
+    }
+  }
+  return docs;
+}
+
+/** All the page's text (for asking about the whole page), up to `max` characters. */
+export function pageText(ignore: string, max = 60_000): string {
+  return tidy(documents().map((d) => textOf(d.body, ignore)).join('\n\n')).slice(0, max);
+}
+
+/** Files linked from the page: HuskyCT file links and links to documents, at most `max`. */
+export function fileLinks(max = 12): { name: string; url: string }[] {
+  const out: { name: string; url: string }[] = [];
+  const seen = new Set<string>();
+  for (const d of documents()) {
+    for (const a of d.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      let url: URL;
+      try {
+        url = new URL(a.href, d.baseURI);
+      } catch {
+        continue;
+      }
+      if (!/^https?:$/.test(url.protocol)) continue;
+      const file = /\/bbcswebdav\//.test(url.pathname) || /\/attachments\/[^/]+\/download/.test(url.pathname) || /\.(pdf|pptx|docx|txt|md)$/i.test(url.pathname);
+      const key = url.origin + url.pathname;
+      if (!file || seen.has(key)) continue;
+      seen.add(key);
+      let name = '';
+      try {
+        name = (JSON.parse(a.getAttribute('data-bbfile') ?? '{}') as { linkName?: string }).linkName ?? '';
+      } catch {
+        /* no file details */
+      }
+      name ||= (a.textContent ?? '').trim() || decodeURIComponent(url.pathname.split('/').pop() ?? '');
+      out.push({ name: name.slice(0, 120), url: url.href });
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
+
 const tidy = (s: string) =>
   s
     .replace(/[ \t ]+/g, ' ')

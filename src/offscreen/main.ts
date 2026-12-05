@@ -1,13 +1,27 @@
-// Offscreen document that hosts the Python worker for the service worker, which can't
-// start workers itself. It only answers "recreate this level from the page" requests.
+// Offscreen document for the service worker, which can't start workers itself: hosts the
+// Python worker ("recreate this level from the page") and reads files linked from course
+// pages with pdf.js (Ask about the whole page).
 
+import type { PageFileLink } from '../ask/messages';
 import { matchLevel } from '../engine/client';
+import { readPageFiles } from './fileText';
 import type { MatchRequest, MatchResult } from '../engine/runtime';
 
 export interface OffscreenMatchRequest {
   type: 'pluset:offscreen:match';
   requests: MatchRequest[];
 }
+
+export interface OffscreenFilesRequest {
+  type: 'pluset:offscreen:files';
+  links: PageFileLink[];
+}
+
+chrome.runtime.onMessage.addListener((msg: OffscreenFilesRequest, _sender, sendResponse) => {
+  if (msg?.type !== 'pluset:offscreen:files') return false;
+  readPageFiles(msg.links).then(sendResponse, () => sendResponse([]));
+  return true;
+});
 
 chrome.runtime.onMessage.addListener((msg: OffscreenMatchRequest, _sender, sendResponse) => {
   if (msg?.type !== 'pluset:offscreen:match') return false;

@@ -1,12 +1,24 @@
 // "Ask about a selection": a small Ask button (and a keyboard shortcut) that lets the
-// student drag a box around any part of the page, then ask a question about it. The
-// service worker screenshots the box and asks the AI; the text and formulas inside the
-// box are read from the page too (the only input for text-only models). Used on
-// zyBooks pages (content script) and in the app; lives in a shadow root so neither
+// student drag a box around any part of the page, or just start typing to ask about the
+// whole page, then ask a question about it. The service worker screenshots the box (or the
+// view) and asks the AI; the text and formulas are read from the page too (the only input
+// for text-only models), and for the whole page, the files attached to it. Used on zyBooks
+// and HuskyCT pages (content scripts) and in the app; lives in a shadow root so neither
 // page's styles or handlers interfere.
 
-import { answerSoFar, readRegion, renderAnswer, type Box } from './dom';
-import { ASK_PORT, type AskCapture, type AskMessage, type AskQuestion, type AskTurn, type AskUpdate, type CaptureResponse } from './messages';
+import { answerSoFar, fileLinks, pageText, readRegion, renderAnswer, type Box } from './dom';
+import {
+  ASK_PORT,
+  type AskCapture,
+  type AskFiles,
+  type AskMessage,
+  type AskQuestion,
+  type AskTurn,
+  type AskUpdate,
+  type CaptureResponse,
+  type FilesResponse,
+  type PageFile,
+} from './messages';
 
 const HOST_CLASS = 'pluset-ask';
 const IGNORE = `.${HOST_CLASS}, .pluset-answer`;
@@ -164,8 +176,6 @@ function askStreaming(q: AskQuestion, onText: (soFar: string) => void): { done: 
 }
 
 export interface AskOptions {
-  /** Shortcut label shown on the button, e.g. "Alt+Shift+A". */
-  shortcut?: string;
   /** For extension pages: this page's tab ID, to ignore shortcut broadcasts meant for other tabs. */
   tabId?: () => Promise<number | undefined>;
 }
@@ -182,9 +192,19 @@ export function startAsk(opts: AskOptions = {}): void {
   root.append(el('style', '', CSS));
   document.documentElement.append(host);
 
-  const launch = el('button', 'launch', selectIcon(), 'Ask', opts.shortcut ? el('kbd', '', opts.shortcut) : null);
+  const kbd = el('kbd', '');
+  kbd.hidden = true;
+  const launch = el('button', 'launch', selectIcon(), 'Ask', kbd);
   launch.type = 'button';
-  launch.title = 'Select part of the page and ask a question about it';
+  launch.title = 'Select part of the page, or type to ask about the whole page';
+  // The shortcut Chrome actually set (none if it clashed with one of Chrome's own).
+  void send<string>({ type: 'pluset:ask:shortcut' })
+    .then((key) => {
+      kbd.textContent = key || '';
+      kbd.hidden = !key;
+      if (!key) launch.title += '. Set a keyboard shortcut for it at chrome://extensions/shortcuts to include screenshots.';
+    })
+    .catch(() => {});
   launch.addEventListener('click', () => void select());
   root.append(launch);
 
@@ -199,25 +219,29 @@ export function startAsk(opts: AskOptions = {}): void {
   };
   let selecting = false;
 
-  /** Lets the student drag a box; resolves with it (viewport coordinates), or null if cancelled. */
-  function dragBox(): Promise<Box | null> {
+  /**
+   * Lets the student drag a box; resolves with it (viewport coordinates), with what they typed
+   * if they started typing instead (a question about the whole page), or null if cancelled.
+   */
+  function dragBox(): Promise<Box | { typed: string } | null> {
     return new Promise((resolve) => {
       const layer = el('div', 'layer');
-      const tip = el('div', 'tip', 'Drag a box around what you have a question about · Esc to cancel');
+      const tip = el('div', 'tip', 'Drag a box around what you have a question about, or start typing to ask about the whole page · Esc to cancel');
       const box = el('div', 'box');
       let start: { x: number; y: number } | null = null;
       let current: Box | null = null;
-      const finish = (b: Box | null) => {
+      const finish = (b: Box | { typed: string } | null) => {
         layer.remove();
         tip.remove();
         window.removeEventListener('keydown', onKey, true);
         resolve(b);
       };
       const onKey = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape') return;
+        const typed = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !start;
+        if (e.key !== 'Escape' && !typed) return;
         e.preventDefault();
         e.stopPropagation();
-        finish(null);
+        finish(typed ? { typed: e.key } : null);
       };
       layer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -242,44 +266,101 @@ export function startAsk(opts: AskOptions = {}): void {
     });
   }
 
+  /** Collects what's typed from `first` on, until the question box is there to take it. */
+  function keepTyping(first: string): { stop: () => string } {
+    let text = first;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.length === 1) text += e.key;
+      else if (e.key === 'Backspace') text = text.slice(0, -1);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return {
+      stop: () => {
+        window.removeEventListener('keydown', onKey, true);
+        return text;
+      },
+    };
+  }
+
   async function select() {
     if (selecting) return;
     selecting = true;
     closePopup();
     launch.hidden = true;
+    let typing: { stop: () => string } | null = null;
     try {
-      const box = await dragBox();
-      if (!box) return;
+      const picked = await dragBox();
+      if (!picked) return;
+      const whole = 'typed' in picked;
+      if (whole) typing = keepTyping(picked.typed);
       await frames(); // let the selection layer disappear before the screenshot
+      const box: Box = whole ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight } : picked;
       const region = readRegion(box, IGNORE);
+      // The whole page: all its text, and the files attached to it (read while the question is typed).
+      let files: Promise<FilesResponse> | undefined;
+      if (whole) {
+        region.context = pageText(IGNORE);
+        const req: AskFiles = { type: 'pluset:ask:files', url: location.href, links: fileLinks() };
+        files = send<FilesResponse>(req).catch((e): FilesResponse => ({ ok: false, error: errorText(e) }));
+      }
       const capture: AskCapture = { type: 'pluset:ask:capture', box, viewportWidth: window.innerWidth };
       const shot = await Promise.race([
         send<CaptureResponse>(capture).catch((e): CaptureResponse => ({ ok: false, error: errorText(e) })),
         new Promise<CaptureResponse>((r) => setTimeout(() => r({ ok: false, error: 'the screenshot took too long' }), 5000)),
       ]);
-      openPopup(box, shot.ok ? shot.image : null, region, shot.ok ? null : shot.error);
+      openPopup(box, shot.ok ? shot.image : null, region, shot.ok ? null : shot.error, typing ? { typed: typing.stop(), files } : null);
     } finally {
+      typing?.stop();
       launch.hidden = false;
       selecting = false;
     }
   }
 
-  function openPopup(box: Box, image: string | null, region: ReturnType<typeof readRegion>, shotError: string | null) {
+  function openPopup(
+    box: Box,
+    image: string | null,
+    region: ReturnType<typeof readRegion>,
+    shotError: string | null,
+    whole: { typed: string; files?: Promise<FilesResponse> } | null,
+  ) {
     const history: AskTurn[] = [];
     const close = el('button', 'icon', '×');
     close.title = 'Close';
     const reselect = el('button', 'icon', selectIcon(16));
     reselect.title = 'Select something else';
-    const head = el('div', 'head', el('strong', '', 'Ask about this'), reselect, close);
+    const head = el('div', 'head', el('strong', '', whole ? 'Ask about this page' : 'Ask about this'), reselect, close);
     const thread = el('div', '');
     thread.style.cssText = 'display:flex;flex-direction:column;gap:10px';
     const body = el(
       'div',
       'body',
-      image ? Object.assign(el('img', 'shot'), { src: image, alt: 'Your selection' }) : el('div', 'muted', `No screenshot (${shotError ?? 'unavailable'}). Using the text inside your selection.`),
-      region.text ? el('details', '', el('summary', '', 'Text read from your selection'), el('pre', '', region.text)) : null,
+      image
+        ? Object.assign(el('img', 'shot'), { src: image, alt: whole ? 'The page' : 'Your selection' })
+        : el('div', 'muted', `No screenshot (${shotError ?? 'unavailable'}). Using the text ${whole ? 'on the page' : 'inside your selection'}.`),
+      !whole && region.text ? el('details', '', el('summary', '', 'Text read from your selection'), el('pre', '', region.text)) : null,
       thread,
     );
+    // The page's files: read in the background, listed once they are.
+    const filesNote = el('div', '', whole?.files ? el('div', 'muted thinking', 'Reading the files attached to this page') : null);
+    let pageFiles: PageFile[] | undefined;
+    const filesReady = whole?.files?.then((res) => {
+      pageFiles = res.ok ? res.files : [];
+      const read = pageFiles.filter((f) => f.text);
+      const failed = pageFiles.filter((f) => !f.text);
+      const lines = [...read.map((f) => `✓ ${f.name}`), ...failed.map((f) => `✗ ${f.name}: ${f.error ?? 'couldn’t be read'}`)];
+      filesNote.replaceChildren(
+        !res.ok
+          ? el('div', 'muted', `Couldn’t look for attached files (${res.error}).`)
+          : lines.length
+            ? el('details', '', el('summary', '', read.length ? `Read ${read.length} attached file${read.length === 1 ? '' : 's'}` : 'Couldn’t read the attached files'), el('pre', '', lines.join('\n')))
+            : el('div', 'muted', 'No attached files found on this page.'),
+      );
+    });
+    if (whole?.files) body.insertBefore(filesNote, thread);
     const input = el('textarea');
     input.placeholder = 'What would you like explained?';
     const askBtn = el('button', 'btn', 'Ask');
@@ -289,12 +370,12 @@ export function startAsk(opts: AskOptions = {}): void {
     root.append(pop);
     popup = pop;
 
-    // Next to the selection: to its right, else below, else above; kept on screen.
+    // Next to the selection: to its right, else below, else above; kept on screen. For the whole page: top right.
     const w = pop.offsetWidth;
     const h = Math.min(pop.offsetHeight || 360, window.innerHeight - 24);
-    let left = box.left + box.width + 12;
-    let top = box.top;
-    if (left + w > window.innerWidth - 12) {
+    let left = whole ? window.innerWidth - w - 16 : box.left + box.width + 12;
+    let top = whole ? 16 : box.top;
+    if (!whole && left + w > window.innerWidth - 12) {
       left = Math.min(box.left, window.innerWidth - w - 12);
       top = box.top + box.height + 12;
       if (top + Math.max(h, 320) > window.innerHeight - 12) top = box.top - Math.max(h, 320) - 12;
@@ -333,6 +414,11 @@ export function startAsk(opts: AskOptions = {}): void {
       const answerEl = el('div', 'a muted thinking', 'Thinking');
       thread.append(el('div', 'q', question), answerEl);
       answerEl.scrollIntoView({ block: 'nearest' });
+      if (filesReady && !pageFiles) {
+        answerEl.textContent = 'Reading the attached files';
+        await filesReady;
+        answerEl.textContent = 'Thinking';
+      }
       const msg: AskQuestion = {
         type: 'pluset:ask:question',
         question,
@@ -341,6 +427,7 @@ export function startAsk(opts: AskOptions = {}): void {
         text: region.text,
         context: region.context,
         images: region.images,
+        ...(whole ? { whole: true, files: pageFiles ?? [] } : {}),
         page: { title: document.title, url: location.href },
       };
       // Show the answer as it is written, redrawn at most once a frame.
@@ -388,6 +475,10 @@ export function startAsk(opts: AskOptions = {}): void {
         void ask();
       }
     });
+    if (whole?.typed) {
+      input.value = whole.typed;
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
     input.focus();
   }
 

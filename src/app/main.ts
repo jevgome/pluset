@@ -547,7 +547,7 @@ cheatSheetBtn.addEventListener('click', async () => {
 
 watchAssetImages();
 void mountAiSettings($('ai-settings'));
-startAsk({ shortcut: 'Alt+Shift+A', tabId: async () => (await chrome.tabs.getCurrent())?.id });
+startAsk({ tabId: async () => (await chrome.tabs.getCurrent())?.id });
 
 void (async () => {
   try {

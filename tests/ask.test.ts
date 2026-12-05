@@ -25,6 +25,23 @@ describe('ask content', () => {
     expect(text).toContain("The student's question: Why is the velocity squared?");
   });
 
+  it('sends the whole page and the text of its attached files, but not files that couldn’t be read', async () => {
+    const whole: AskQuestion = {
+      ...q,
+      whole: true,
+      context: 'Week 5: Link layer. Read the notes before class.',
+      files: [
+        { name: 'slides.pptx', text: 'Slide 1:\nSwitch tables' },
+        { name: 'scan.pdf', text: '', error: 'no text in it (perhaps a scan)' },
+      ],
+    };
+    const text = (await askContent(whole, true)).filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n');
+    expect(text).toContain('Screenshot of the page the student is looking at');
+    expect(text).toContain('<page_text>\nWeek 5: Link layer.');
+    expect(text).toContain('<attached_file name="slides.pptx">\nSlide 1:\nSwitch tables\n</attached_file>');
+    expect(text).not.toContain('scan.pdf');
+  });
+
   it('sends only text to a text-only model', async () => {
     const parts = await askContent(q, false);
     expect(parts.every((p) => p.type === 'text')).toBe(true);

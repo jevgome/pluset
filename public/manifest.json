@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Pluset \u2014 zyBooks practice",
+  "name": "Pluset — zyBooks practice",
   "version": "0.1.0",
   "description": "Turns your zyBooks sections into extra practice problems. Content stays on your computer.",
   "icons": {
@@ -50,14 +50,24 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://lms.uconn.edu/*",
+        "https://huskyct.uconn.edu/*"
+      ],
+      "js": [
+        "ask.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "commands": {
     "ask-about-selection": {
       "suggested_key": {
-        "default": "Alt+Shift+A"
+        "default": "Alt+Shift+Q"
       },
-      "description": "Select part of the page and ask a question about it"
+      "description": "Ask about part of the page (drag a box) or the whole page (start typing)"
     }
   }
 }

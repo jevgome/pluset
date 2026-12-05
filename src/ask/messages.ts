@@ -20,6 +20,37 @@ export interface AskCapture {
 
 export type CaptureResponse = { ok: true; image: string /* PNG data URL */ } | { ok: false; error: string };
 
+/** Page → service worker: the keyboard shortcut Chrome has set for Ask ("" if none). */
+export interface AskShortcut {
+  type: 'pluset:ask:shortcut';
+}
+
+/** A file linked from the page (a HuskyCT attachment or an uploaded file). */
+export interface PageFileLink {
+  name: string;
+  url: string;
+}
+
+/**
+ * Page → service worker, when asking about the whole page: read the files attached to or
+ * linked from it. `links` are the file links found on the page; the service worker adds
+ * those HuskyCT lists for the page's content item.
+ */
+export interface AskFiles {
+  type: 'pluset:ask:files';
+  url: string;
+  links: PageFileLink[];
+}
+
+/** A file's text, or why it couldn't be read. */
+export interface PageFile {
+  name: string;
+  text: string;
+  error?: string;
+}
+
+export type FilesResponse = { ok: true; files: PageFile[] } | { ok: false; error: string };
+
 export interface AskTurn {
   question: string;
   answer: string;
@@ -39,6 +70,10 @@ export interface AskQuestion {
   context: string;
   /** Image URLs inside the selection (used when there's no screenshot). */
   images: string[];
+  /** Asked about the whole page rather than a selected part. */
+  whole?: boolean;
+  /** Files attached to or linked from the page, read for a whole-page question. */
+  files?: PageFile[];
   page: { title: string; url: string };
 }
 
@@ -51,4 +86,4 @@ export type AskUpdate =
   | { type: 'done'; answer: string; model: string }
   | { type: 'error'; error: string };
 
-export type AskMessage = AskStart | AskCapture;
+export type AskMessage = AskStart | AskCapture | AskShortcut | AskFiles;
