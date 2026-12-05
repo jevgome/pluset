@@ -5,6 +5,8 @@
 
 cd "$(dirname "$0")/.." || exit 1
 umask 077 # the log holds the helper token
+# Started at Windows login, this doesn't get a terminal's PATH: add where Claude Code installs itself.
+export PATH="$HOME/.local/bin:$PATH"
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 # shellcheck disable=SC1091
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" && nvm use 22 >/dev/null 2>&1

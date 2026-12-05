@@ -2,9 +2,30 @@
 // schema. Uses whatever login Claude Code has (e.g. a Pro subscription).
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+
+const runnable = (path) => {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The Claude Code command: `claude` if it's on the PATH, else where its installer puts it.
+ * Started in the background (at Windows login), the helper doesn't get the PATH a terminal
+ * has, which usually adds ~/.local/bin.
+ */
+export function findClaude(env = process.env, home = homedir()) {
+  const onPath = (env.PATH ?? '').split(delimiter).filter(Boolean).some((dir) => runnable(join(dir, 'claude')));
+  if (onPath) return 'claude';
+  const places = [join(home, '.local', 'bin', 'claude'), join(home, '.claude', 'local', 'claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude'];
+  return places.find(runnable) ?? 'claude';
+}
 
 export const ALLOWED_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
 export const ALLOWED_EFFORT = new Set(['low', 'medium', 'high']);
@@ -113,7 +134,7 @@ export function parseResult(stdout, { text = false } = {}) {
  * Without `schema` the answer is plain text; `onText` then receives it piece by piece as it is written.
  * Runs in an empty temporary directory so no project files or instructions are picked up.
  */
-export function runClaude({ bin = 'claude', model, system, schema, effort, prompt, content, onText, signal, timeoutMs = 10 * 60_000 }) {
+export function runClaude({ bin = findClaude(), model, system, schema, effort, prompt, content, onText, signal, timeoutMs = 10 * 60_000 }) {
   return new Promise((resolve, reject) => {
     const cwd = mkdtempSync(join(tmpdir(), 'pluset-'));
     const stream = Array.isArray(content) && content.length > 0;
