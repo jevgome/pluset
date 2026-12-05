@@ -225,6 +225,10 @@ of the box. For the whole page, it gets all of the page's text, a screenshot of 
 and the text of the files attached to or linked from the page (on HuskyCT: the item's attachments
 and the PDF, PowerPoint and Word files it links to, up to 8, downloaded with your HuskyCT login).
 
+The switch under the question box turns all of that off and sends only the screenshot (of your box,
+or of the screen for the whole page). Pluset remembers where you left it. Without a screenshot (the
+on-page button) it stays on, since the text is all there is to send.
+
 Chrome only lets extensions screenshot a tab after their own shortcut or toolbar action, so the
 on-page button sends text only. To change the shortcut, go to `chrome://extensions/shortcuts`. (It
 used to be Alt+Shift+A, which Chrome keeps for itself, so it never worked.)

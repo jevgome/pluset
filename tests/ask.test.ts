@@ -48,6 +48,15 @@ describe('ask content', () => {
     expect(text).not.toContain('question');
   });
 
+  it('sends only the screenshot when the page text is turned off', async () => {
+    const parts = await askContent({ ...q, screenshotOnly: true, text: '', context: '', history: [] }, true);
+    const text = parts.filter((p) => p.type === 'text').map((p) => (p as { text: string }).text).join('\n');
+    expect(parts.find((p) => p.type === 'image')).toBeTruthy();
+    expect(text).not.toContain('Page:');
+    expect(text).not.toContain('selection_text');
+    expect(text).toContain("The student's question: Why is the velocity squared?");
+  });
+
   it('sends only text to a text-only model', async () => {
     const parts = await askContent(q, false);
     expect(parts.every((p) => p.type === 'text')).toBe(true);

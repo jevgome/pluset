@@ -31,6 +31,9 @@ const CROSSHAIR = (() => {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 16 16, crosshair`;
 })();
 
+/** Where Ask remembers whether to send the page's text and files (default: yes). */
+const INCLUDE_KEY = 'ask:includePage';
+
 const CSS = `
 :host { all: initial; }
 * { box-sizing: border-box; }
@@ -77,6 +80,13 @@ textarea:focus { outline: 2px solid #4dabf7; outline-offset: 0; }
 .btn:not(:disabled):active, .launch:active, .icon:active { transform: translateY(1px) scale(0.97); }
 .btn, .launch, .icon { transition: background-color .12s, transform .06s; }
 .btn:disabled { opacity: .55; cursor: default; }
+.switch { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #495057; cursor: pointer; user-select: none; }
+.switch input { appearance: none; margin: 0; flex: none; width: 30px; height: 17px; border-radius: 999px; background: #adb5bd; position: relative; cursor: pointer; transition: background-color .15s; }
+.switch input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input:checked { background: #3b5bdb; }
+.switch input:checked::after { transform: translateX(13px); }
+.switch input:focus-visible { outline: 2px solid #4dabf7; outline-offset: 2px; }
+.switch input:disabled, .switch.locked { opacity: .6; cursor: default; }
 @media (prefers-color-scheme: dark) {
   .pop { background: #1f1f22; color: #e9ecef; border-color: #3a3a40; }
   .head, .foot { border-color: #333; }
@@ -84,6 +94,7 @@ textarea:focus { outline: 2px solid #4dabf7; outline-offset: 0; }
   .q { background: #263159; }
   details summary { color: #adb5bd; }
   details pre { background: #2a2a2f; }
+  .switch { color: #ced4da; }
   textarea { border-color: #444; }
   .btn.secondary { color: #91a7ff; border-color: #91a7ff; }
 }
@@ -349,6 +360,7 @@ export function startAsk(opts: AskOptions = {}): void {
     const reselect = el('button', 'icon', selectIcon(16));
     reselect.title = 'Select something else';
     const head = el('div', 'head', el('strong', '', whole ? 'Ask about this page' : 'Ask about this'), reselect, close);
+    const textDetails = !whole && region.text ? el('details', '', el('summary', '', 'Text read from your selection'), el('pre', '', region.text)) : null;
     const thread = el('div', '');
     thread.style.cssText = 'display:flex;flex-direction:column;gap:10px';
     const body = el(
@@ -357,7 +369,7 @@ export function startAsk(opts: AskOptions = {}): void {
       image
         ? Object.assign(el('img', 'shot'), { src: image, alt: whole ? 'The page' : 'Your selection' })
         : el('div', 'muted', `No screenshot (${shotError ?? 'unavailable'}). Using the text ${whole ? 'on the page' : 'inside your selection'}.`),
-      !whole && region.text ? el('details', '', el('summary', '', 'Text read from your selection'), el('pre', '', region.text)) : null,
+      textDetails,
       thread,
     );
     // The page's files: read in the background, listed once they are.
@@ -381,7 +393,35 @@ export function startAsk(opts: AskOptions = {}): void {
     input.placeholder = 'What would you like explained? (or just press Enter)';
     const askBtn = el('button', 'btn', 'Ask');
     const hint = el('span', 'muted', 'Enter to ask · Shift+Enter for a new line');
-    const foot = el('div', 'foot', input, el('div', 'actions', hint, askBtn));
+    // Send the page's text (and its files) along with the screenshot, or the screenshot alone.
+    // Remembered between questions; without a screenshot there's only the text, so it stays on.
+    const include = el('input');
+    include.type = 'checkbox';
+    include.checked = true;
+    const includeLabel = el('label', 'switch', include, el('span', '', whole ? 'Include the page’s text and attached files' : 'Include the text from the page'));
+    const showIncluded = () => {
+      if (textDetails) textDetails.hidden = !include.checked;
+      filesNote.hidden = !include.checked;
+    };
+    const includeReady = image
+      ? chrome.storage.local
+          .get(INCLUDE_KEY)
+          .then((got) => {
+            include.checked = got[INCLUDE_KEY] !== false;
+            showIncluded();
+          })
+          .catch(() => {})
+      : Promise.resolve();
+    if (!image) {
+      include.disabled = true;
+      includeLabel.classList.add('locked');
+      includeLabel.title = 'There’s no screenshot, so the text is all there is to send.';
+    }
+    include.addEventListener('change', () => {
+      showIncluded();
+      void chrome.storage.local.set({ [INCLUDE_KEY]: include.checked }).catch(() => {});
+    });
+    const foot = el('div', 'foot', input, includeLabel, el('div', 'actions', hint, askBtn));
     const pop = el('div', 'pop', head, body, foot);
     root.append(pop);
     popup = pop;
@@ -427,11 +467,13 @@ export function startAsk(opts: AskOptions = {}): void {
       if (busy || (!question && history.length)) return;
       busy = true;
       askBtn.disabled = true;
+      await includeReady;
+      const everything = include.checked || !image;
       input.value = '';
       const answerEl = el('div', 'a muted thinking', 'Thinking');
       thread.append(el('div', question ? 'q' : 'q muted', question || 'Explain this'), answerEl);
       answerEl.scrollIntoView({ block: 'nearest' });
-      if (filesReady && !pageFiles) {
+      if (everything && filesReady && !pageFiles) {
         answerEl.textContent = 'Reading the attached files';
         await filesReady;
         answerEl.textContent = 'Thinking';
@@ -441,10 +483,9 @@ export function startAsk(opts: AskOptions = {}): void {
         question,
         history: [...history],
         image,
-        text: region.text,
-        context: region.context,
-        images: region.images,
-        ...(whole ? { whole: true, files: pageFiles ?? [] } : {}),
+        ...(everything
+          ? { text: region.text, context: region.context, images: region.images, ...(whole ? { whole: true, files: pageFiles ?? [] } : {}) }
+          : { text: '', context: '', images: [], screenshotOnly: true, ...(whole ? { whole: true } : {}) }),
         page: { title: document.title, url: location.href },
       };
       // Show the answer as it is written, redrawn at most once a frame.

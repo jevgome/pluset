@@ -70,6 +70,8 @@ export interface AskQuestion {
   context: string;
   /** Image URLs inside the selection (used when there's no screenshot). */
   images: string[];
+  /** Only the screenshot is sent: no text from the page or its files. */
+  screenshotOnly?: boolean;
   /** Asked about the whole page rather than a selected part. */
   whole?: boolean;
   /** Files attached to or linked from the page, read for a whole-page question. */

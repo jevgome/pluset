@@ -103,6 +103,12 @@ export async function askContent(q: AskQuestion, vision: boolean): Promise<Conte
       return text ? `<attached_file name="${f.name.replace(/"/g, "'")}">\n${text}${text.length < f.text.length ? '\n[…cut off]' : ''}\n</attached_file>` : '';
     })
     .filter(Boolean);
+  // The screenshot alone (the student turned off the page's text and files).
+  if (q.screenshotOnly) {
+    if (q.history.length) parts.push({ type: 'text', text: `Earlier questions about this:\n${q.history.map((t, i) => `Q${i + 1}: ${t.question}\nA${i + 1}: ${t.answer}`).join('\n\n')}` });
+    if (q.question.trim()) parts.push({ type: 'text', text: `The student's question: ${q.question}` });
+    return parts;
+  }
   const lines = [
     `Page: ${q.page.title}`,
     q.whole
@@ -135,6 +141,9 @@ async function answer(q: AskQuestion, onText: (piece: string) => void, signal: A
   const settings = await loadSettings();
   const provider = createProvider(settings);
   const vision = modelInfo(settings, settings.generatorModel)?.vision ?? false;
+  if (q.screenshotOnly && !(vision && q.image)) {
+    throw new Error('Only the screenshot was to be sent, but there is none to send (or the model can’t see images). Turn on “Include” in the Ask window to send the page’s text.');
+  }
   if (!q.text.trim() && !q.context.trim() && !q.files?.some((f) => f.text) && !(vision && (q.image || q.images.length))) {
     throw new Error(`No text could be read from that selection and there is no screenshot. To include one, ${await startHint()}; or select an area with text.`);
   }
