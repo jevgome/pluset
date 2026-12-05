@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { embeddedFiles, parseCourseLink } from '../src/huskyct/api';
+import { embeddedFiles, htmlWithFiles, parseCourseLink } from '../src/huskyct/api';
 
 describe('HuskyCT course links', () => {
   it('reads Ultra and Original course view links', () => {
@@ -38,6 +38,21 @@ describe('files embedded in Ultra documents', () => {
         url: 'https://lms.uconn.edu/bbcswebdav/pid-14740572-dt-content-rid-201573049_1/xid-201573049_1?Kq3=d4&Vx=179',
       },
       { id: 'xid-8_1', fileName: 'notes.pdf', url: 'https://lms.uconn.edu/bbcswebdav/pid-1/xid-8_1' },
+    ]);
+  });
+
+  it('finds an assignment’s files in its instructions', () => {
+    const assignment = {
+      id: '_14740605_1',
+      title: 'HW6',
+      body: '',
+      contentHandler: {
+        id: 'resource/x-bb-asmt-test-link',
+        instructions: `<p><a href="https://lms.uconn.edu/bbcswebdav/pid-30299128-dt-asiobject-rid-211970973_1/xid-211970973_1?Kq=d4&amp;Vx=17" data-bbtype="attachment" data-bbfile="${meta('HW6.pdf', 'application/pdf')}">HW6.pdf</a></p>`,
+      },
+    };
+    expect(embeddedFiles(htmlWithFiles(assignment), host)).toEqual([
+      { id: 'xid-211970973_1', fileName: 'HW6.pdf', url: 'https://lms.uconn.edu/bbcswebdav/pid-30299128-dt-asiobject-rid-211970973_1/xid-211970973_1?Kq=d4&Vx=17' },
     ]);
   });
 

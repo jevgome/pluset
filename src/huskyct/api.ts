@@ -91,7 +91,13 @@ export interface BbContent {
   title?: string;
   hasChildren?: boolean;
   modified?: string;
-  contentHandler?: { id?: string; /** An Ultra document: shown as a page, though stored as a folder. */ isBbPage?: boolean };
+  contentHandler?: {
+    id?: string;
+    /** An Ultra document: shown as a page, though stored as a folder. */
+    isBbPage?: boolean;
+    /** An assignment's instructions (HTML): its files are links in it, like an Ultra document's. */
+    instructions?: string;
+  };
   /** HTML; Ultra documents embed their files in it as links. */
   body?: string;
   availability?: { available?: string };
@@ -217,6 +223,9 @@ export function embeddedFiles(html: string, host: string): EmbeddedFile[] {
   return out;
 }
 
+/** HTML of an item that can hold file links: an Ultra document's body, an assignment's instructions. */
+export const htmlWithFiles = (c: BbContent) => `${c.body ?? ''}${c.contentHandler?.instructions ?? ''}`;
+
 /** The files attached to the course's items or embedded in its Ultra documents (not in skipped folders). */
 export async function courseFiles(ref: CourseRef, nodes: CourseNode[], signal?: AbortSignal): Promise<{ files: CourseFile[]; complete: boolean }> {
   let complete = true;
@@ -310,7 +319,7 @@ export async function pageFiles(pageUrl: string, max = 8): Promise<{ name: strin
   };
   for (const c of items) {
     if (out.length >= max) break;
-    for (const e of embeddedFiles(c.body ?? '', ref.host)) add(e.fileName, e.url);
+    for (const e of embeddedFiles(htmlWithFiles(c), ref.host)) add(e.fileName, e.url);
     if (c.title === 'ultraDocumentBody' || !FILE_HANDLERS.test(c.contentHandler?.id ?? '')) continue;
     const atts = await getAll<{ id: string; fileName?: string }>(ref, `${base}/${c.id}/attachments`).catch(() => []);
     for (const a of atts) add(a.fileName || c.title || 'attachment', `${ref.host}${base}/${c.id}/attachments/${a.id}/download`);
