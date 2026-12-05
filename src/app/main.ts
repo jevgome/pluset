@@ -114,8 +114,7 @@ async function switchClass(id: string | null) {
   syncLog.replaceChildren();
   await refreshClasses();
   await refreshLibrary();
-  if (space) showEmpty();
-  else welcome();
+  await showLastOpen();
   void syncQuietly();
 }
 
@@ -365,6 +364,7 @@ function libraryContent(space: Space, units: UnitMeta[]): Node[] {
         if (!confirm(`Delete “${m.unit}” from ${space!.name}?`)) return;
         await deleteUnit(m.space, m.unit);
         if (m.unit === openUnit) showEmpty();
+        if (lastOpen[m.space] === m.unit) rememberOpen(m.space, null);
         await refreshLibrary();
       });
       list.append(h('li', {}, box, open, del));
@@ -387,6 +387,13 @@ const positions: Record<string, number> = (() => {
   }
 })();
 let savePositions: ReturnType<typeof setTimeout> | undefined;
+const writePositions = () => {
+  clearTimeout(savePositions);
+  savePositions = undefined;
+  const keys = Object.keys(positions);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete positions[k];
+  localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions));
+};
 viewer.addEventListener(
   'scroll',
   () => {
@@ -394,14 +401,36 @@ viewer.addEventListener(
     delete positions[positionKey];
     positions[positionKey] = Math.round(viewer.scrollTop); // most recent last
     clearTimeout(savePositions);
-    savePositions = setTimeout(() => {
-      const keys = Object.keys(positions);
-      for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete positions[k];
-      localStorage.setItem(POSITIONS_KEY, JSON.stringify(positions));
-    }, 300);
+    savePositions = setTimeout(writePositions, 300);
   },
   { passive: true },
 );
+// Closing or reloading the tab right after scrolling still keeps the place.
+window.addEventListener('pagehide', () => savePositions !== undefined && writePositions());
+
+// The item open in each class, reopened when the tab is reloaded or the class is picked again.
+const OPEN_KEY = 'pluset:open';
+const lastOpen: Record<string, string> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+})();
+function rememberOpen(spaceId: string, unit: string | null) {
+  if (unit) lastOpen[spaceId] = unit;
+  else delete lastOpen[spaceId];
+  localStorage.setItem(OPEN_KEY, JSON.stringify(lastOpen));
+}
+
+/** Shows the class's last open item, if it still exists; else the class's start page. */
+async function showLastOpen() {
+  if (!space) return welcome();
+  const unit = lastOpen[space.id];
+  const meta = unit ? (await listUnits(space.id)).find((u) => u.unit === unit) : undefined;
+  if (meta) await openSection(meta);
+  else showEmpty();
+}
 
 let opening = 0;
 async function openSection(m: UnitMeta) {
@@ -430,6 +459,7 @@ async function openSection(m: UnitMeta) {
     if (ticket !== opening) return; // another item was opened meanwhile
     positionKey = null;
     openUnit = m.unit;
+    rememberOpen(m.space, m.unit);
     viewer.replaceChildren(...parts);
     viewer.scrollTop = top;
     startPager(parts[0]!, viewer);
@@ -528,7 +558,6 @@ void (async () => {
   }
   await refreshClasses();
   await refreshLibrary();
-  if (space) showEmpty();
-  else welcome();
+  await showLastOpen();
   void syncQuietly();
 })();
