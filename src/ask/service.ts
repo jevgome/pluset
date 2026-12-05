@@ -117,9 +117,8 @@ export async function askContent(q: AskQuestion, vision: boolean): Promise<Conte
     q.history.length
       ? `Earlier questions about this selection:\n${q.history.map((t, i) => `Q${i + 1}: ${t.question}\nA${i + 1}: ${t.answer}`).join('\n\n')}`
       : '',
-    q.question.trim()
-      ? `The student's question: ${q.question}`
-      : `The student didn't type a question: explain what ${q.whole ? 'this page is about and its key points' : 'the selection shows'}, the way a tutor would to someone studying it.`,
+    // No question typed (Enter alone): just the contents.
+    q.question.trim() ? `The student's question: ${q.question}` : '',
   ];
   parts.push({ type: 'text', text: lines.filter(Boolean).join('\n\n') });
   return parts;
