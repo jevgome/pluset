@@ -50,9 +50,16 @@ class Blocks {
    * A drawn slide (or page): shown one after another like a PDF reader, with `extra` (its
    * speaker notes and text) right under it. The AI sees the image like a figure.
    */
-  async slide(blob: Blob, label: string, caption: string, extra: string): Promise<void> {
+  async slide(blob: Blob, label: string, caption: string, extra: string, layer: TextLayer | null = null): Promise<void> {
     const url = await putAsset(this.space, blob);
     this.assets.push(url);
+    // Where its words are, so they can be selected on the picture (src/app/textLayer.ts).
+    let layerAttr = '';
+    if (layer?.items.length) {
+      const layerUrl = await putAsset(this.space, new Blob([JSON.stringify(layer)], { type: 'application/json' }));
+      this.assets.push(layerUrl);
+      layerAttr = ` data-text-layer="${escape(layerUrl)}"`;
+    }
     const id = `img-${this.id}`;
     const image: ImageRef = { id, url, alt: caption ? `${label}: ${caption}` : label };
     this.list.push({
@@ -63,7 +70,7 @@ class Blocks {
       variant: 'Slide',
       label,
       anchor: null,
-      body: { html: `<img data-zy-image="${escape(id)}" src="${escape(url)}" alt="${escape(image.alt)}"${await sizeAttrs(blob)}>${extra}`, images: [image] },
+      body: { html: `<img data-zy-image="${escape(id)}" src="${escape(url)}" alt="${escape(image.alt)}"${await sizeAttrs(blob)}${layerAttr}>${extra}`, images: [image] },
     });
   }
 
@@ -185,8 +192,47 @@ async function withPdf<T>(data: ArrayBuffer, fn: (doc: PdfDoc) => Promise<T>): P
   }
 }
 
-/** Page `n` as an image (keeps the diagrams, plots and equations its text loses), and its lines of text. */
-async function pdfPage(doc: PdfDoc, n: number): Promise<{ image: Blob | null; lines: string[] }> {
+/**
+ * Where a page's words are, for selecting them on its picture: each run of text as
+ * [text, left, top, font size, width, angle in radians, ends a line], all lengths as a
+ * fraction of the page's width.
+ */
+export interface TextLayer {
+  items: [string, number, number, number, number, number, boolean][];
+}
+
+type PdfPage = import('pdfjs-dist').PDFPageProxy;
+type TextContent = Awaited<ReturnType<PdfPage['getTextContent']>>;
+
+export function textLayer(content: TextContent, viewport: { width: number; transform: number[] }): TextLayer {
+  const [va, vb, vc, vd, ve, vf] = viewport.transform as [number, number, number, number, number, number];
+  const W = viewport.width;
+  const round = (x: number) => Math.round(x * 1e5) / 1e5;
+  const items: TextLayer['items'] = [];
+  for (const item of content.items) {
+    if (!('str' in item)) continue;
+    if (!item.str.trim()) {
+      if (item.hasEOL && items.length) items[items.length - 1]![6] = true;
+      continue;
+    }
+    // The item's transform, in page pixels (pdf.js's Util.transform(viewport.transform, item.transform)).
+    const [a, b, c, d, e, f] = item.transform as [number, number, number, number, number, number];
+    const tx = [va * a + vc * b, vb * a + vd * b, va * c + vc * d, vb * c + vd * d, va * e + vc * f + ve, vb * e + vd * f + vf];
+    const size = Math.hypot(tx[2]!, tx[3]!);
+    if (!size) continue;
+    const angle = Math.atan2(tx[1]!, tx[0]!);
+    const ascent = content.styles[item.fontName]?.ascent || 0.8;
+    // The top-left corner: up from the baseline by the font's ascent, turned with the text.
+    const left = tx[4]! + size * ascent * Math.sin(angle);
+    const top = tx[5]! - size * ascent * Math.cos(angle);
+    const width = item.width * (Math.hypot(va, vb) || 1);
+    items.push([item.str, round(left / W), round(top / W), round(size / W), round(width / W), round(angle), !!item.hasEOL]);
+  }
+  return { items };
+}
+
+/** Page `n` as an image (keeps the diagrams, plots and equations its text loses), its lines of text, and where they are. */
+async function pdfPage(doc: PdfDoc, n: number): Promise<{ image: Blob | null; lines: string[]; layer: TextLayer }> {
   const page = await doc.getPage(n);
   const content = await page.getTextContent();
   const lines: string[] = [];
@@ -207,8 +253,9 @@ async function pdfPage(doc: PdfDoc, n: number): Promise<{ image: Blob | null; li
   canvas.height = Math.round(viewport.height);
   await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
   const image = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+  const layer = textLayer(content, base);
   page.cleanup();
-  return { image, lines: lines.filter(Boolean) };
+  return { image, lines: lines.filter(Boolean), layer };
 }
 
 async function pdfBlocks(file: File, b: Blocks, onProgress: (m: string) => void): Promise<void> {
@@ -299,11 +346,12 @@ async function pptxContent(file: File, b: Blocks, onProgress: (m: string) => voi
     const noteParas = notes ? pptxParagraphs(notes).filter((p) => !/^\d+$/.test(p)) : [];
     const notesHtml = noteParas.length ? noteParas.map(escape).join('<br>') : '';
 
-    const drawn = doc && page <= doc.numPages ? (await pdfPage(doc, page)).image : null;
+    const rendered = doc && page <= doc.numPages ? await pdfPage(doc, page) : null;
+    const drawn = rendered?.image;
     if (drawn) {
       // The slide as it looks, its notes under it, and its text (for search and the AI) folded away.
       const text = paras.length ? `<details class="slide-text"><summary>Slide text</summary>${paras.map((p) => `<p>${escape(p).replace(/\n/g, '<br>')}</p>`).join('')}</details>` : '';
-      await b.slide(drawn, `Slide ${i + 1}`, heading, (notesHtml ? `<div class="slide-notes"><b>Notes:</b> ${notesHtml}</div>` : '') + text);
+      await b.slide(drawn, `Slide ${i + 1}`, heading, (notesHtml ? `<div class="slide-notes"><b>Notes:</b> ${notesHtml}</div>` : '') + text, rendered.layer);
       continue;
     }
 

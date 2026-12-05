@@ -41,16 +41,17 @@ export function slideConverter(): Promise<SlideConverter | null> {
 
 /**
  * How well a deck was drawn, best last: as text; drawn (slides2: the current layout); drawn with
- * the Windows fonts it uses (slides3, which an older helper could claim wrongly; slides4). A synced
- * deck is redone when it can be drawn better.
+ * the Windows fonts it uses (slides3, which an older helper could claim wrongly; slides4); and
+ * with its words selectable on the slides (slides5). A synced deck is redone when it can be drawn
+ * better.
  */
-const MODES = ['text', 'slides2', 'slides3', 'slides4'];
+const MODES = ['text', 'slides2', 'slides3', 'slides4', 'slides5'];
 const rank = (mode: string) => MODES.indexOf(mode);
 
 /** How a .pptx would be imported right now. */
 export async function slideMode(): Promise<string> {
   const c = await slideConverter();
-  return !c ? 'text' : (['slides2', 'slides3', 'slides4'][c.fonts] ?? 'slides4');
+  return !c ? 'text' : (['slides2', 'slides3', 'slides5'][c.fonts] ?? 'slides5');
 }
 
 /**

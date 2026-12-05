@@ -150,6 +150,12 @@ button.library__delete:not(:disabled):active { box-shadow: none; }
 /* Drawn slides: one after another, like a PDF reader. */
 .zy-slide { margin: 0 0 14px; }
 .zy-slide img { display: block; width: 100%; border: 1px solid var(--border); border-radius: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.zy-slide .slide-page { position: relative; container-type: inline-size; overflow: hidden; border: 1px solid var(--border); border-radius: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.zy-slide .slide-page img { border: 0; border-radius: 0; box-shadow: none; }
+/* Invisible words over the slide picture, so its text can be selected and copied. */
+.zy-slide .text-layer { position: absolute; inset: 0; line-height: 1; font-family: sans-serif; cursor: text; }
+.zy-slide .text-layer span { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; }
+.zy-slide .text-layer ::selection { background: rgba(29, 63, 216, 0.28); color: transparent; }
 .zy-slide .slide-notes { margin: 6px 2px 0; font-size: 0.85rem; line-height: 1.4; color: var(--muted); }
 .zy-slide .slide-text { margin: 4px 2px 0; font-size: 0.8rem; color: var(--muted); }
 .zy-slide .slide-text summary { cursor: pointer; width: fit-content; }

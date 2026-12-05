@@ -25,7 +25,7 @@ const DROP_TAGS = new Set([
 
 const HTML_ATTRS = new Set([
   'class', 'id', 'href', 'src', 'alt', 'title', 'width', 'height', 'colspan', 'rowspan', 'align',
-  'valign', 'style', 'data-zy-image', 'start', 'type',
+  'valign', 'style', 'data-zy-image', 'data-text-layer', 'start', 'type',
 ]);
 
 const isSafeUrl = (v: string, forSrc: boolean) => {
@@ -64,6 +64,7 @@ function cleanElement(el: Element, doc: Document): Node[] {
     if (!HTML_ATTRS.has(name)) continue;
     if (name === 'href' && !isSafeUrl(value, false)) continue;
     if (name === 'src' && (tag !== 'img' || !isSafeUrl(value, true))) continue;
+    if (name === 'data-text-layer' && !/^asset:[\w./-]+$/.test(value)) continue;
     if (name === 'style' && /url\s*\(|expression|@import/i.test(value)) continue;
     out.setAttribute(name, value);
   }

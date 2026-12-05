@@ -6,6 +6,7 @@
 import type { Block, ChallengeBlock, ChallengeElement, Section } from '../core/model';
 import { sectionLabel, titleAddsToLabel } from '../core/model';
 import { challengeTextEl, h, inRows, richEl, typeset, type Child } from './dom';
+import { addTextLayers } from './textLayer';
 import { practicePanel } from './practice';
 
 export { h };
@@ -75,7 +76,11 @@ function renderBlock(b: Block, section: Section): HTMLElement {
       return richEl(b.body, 'zy-text');
     case 'container':
       // Slides follow one another like pages in a PDF reader: no box or header.
-      if (b.variant === 'Slide') return h('section', { class: 'zy-slide', 'aria-label': [b.label, b.caption].filter(Boolean).join(': ') }, richEl(b.body));
+      if (b.variant === 'Slide') {
+        const body = richEl(b.body);
+        addTextLayers(body);
+        return h('section', { class: 'zy-slide', 'aria-label': [b.label, b.caption].filter(Boolean).join(': ') }, body);
+      }
       return h(
         'section',
         { class: `zy-container zy-container--${b.variant.toLowerCase().replace(/\W+/g, '-')}`, ...(b.anchor ? { id: b.anchor } : {}) },
