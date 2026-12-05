@@ -213,6 +213,10 @@ typing to ask about the whole page. A small window opens: finish your question a
 answer comes from the model chosen in AI settings, and you can keep asking follow-ups. Drag the
 window by its title bar; the select icon in it starts a new selection.
 
+On any other website, press **Alt+Shift+Q** (there's no button there). It works the same way,
+with the page's text and a screenshot, but doesn't look for attached files. Pages no extension can
+touch (`chrome://` pages, the Chrome Web Store, PDFs open in Chrome's viewer) don't get it.
+
 What the AI gets: the text and formulas inside your box (read from the page, so formulas arrive as
 their LaTeX), the text around it for context, and, when you start with **Alt+Shift+Q**, a screenshot
 of the box. For the whole page, it gets all of the page's text, a screenshot of what's on screen,

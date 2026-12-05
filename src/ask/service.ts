@@ -236,11 +236,39 @@ export function registerAskService(): void {
     if (port.name === ASK_PORT) onAskConnection(port);
   });
 
-  // The keyboard shortcut also grants a screenshot of the tab (activeTab).
+  // The keyboard shortcut also grants a screenshot of the tab, and access to it (activeTab).
   chrome.commands.onCommand.addListener((command, tab) => {
     if (command !== 'ask-about-selection' || tab?.id === undefined) return;
     const start = { type: 'pluset:ask:start' as const, tabId: tab.id };
-    chrome.tabs.sendMessage(tab.id, start).catch(() => {}); // zyBooks pages (content script)
     chrome.runtime.sendMessage(start).catch(() => {}); // the app (extension page)
+    void startInTab(tab, start);
   });
+}
+
+/**
+ * Starts Ask in a web page: zyBooks and HuskyCT pages have it already (content scripts); on any
+ * other site it's added now, without its button (the shortcut gives access to the tab).
+ */
+async function startInTab(tab: chrome.tabs.Tab, start: { type: 'pluset:ask:start'; tabId: number }): Promise<void> {
+  const tabId = start.tabId;
+  if (tab.url?.startsWith(chrome.runtime.getURL(''))) return; // the app: told above
+  try {
+    await chrome.tabs.sendMessage(tabId, start);
+    return;
+  } catch (e) {
+    // Only add Ask when nothing in the page received the message.
+    if (!/receiving end does not exist/i.test(message(e))) return;
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        (window as unknown as { plusetAskOptions?: unknown }).plusetAskOptions = { button: false, files: false };
+      },
+    });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['ask.js'] });
+    await chrome.tabs.sendMessage(tabId, start);
+  } catch {
+    // Pages no extension may change (chrome://, the Web Store, Chrome's PDF viewer).
+  }
 }

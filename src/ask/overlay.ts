@@ -179,6 +179,10 @@ function askStreaming(q: AskQuestion, onText: (soFar: string) => void): { done: 
 export interface AskOptions {
   /** For extension pages: this page's tab ID, to ignore shortcut broadcasts meant for other tabs. */
   tabId?: () => Promise<number | undefined>;
+  /** Show the Ask button (default true); without it, Ask starts only from the keyboard shortcut. */
+  button?: boolean;
+  /** Look for files attached to the page when asking about all of it (default true: HuskyCT and zyBooks). */
+  files?: boolean;
 }
 
 export function startAsk(opts: AskOptions = {}): void {
@@ -207,6 +211,7 @@ export function startAsk(opts: AskOptions = {}): void {
     })
     .catch(() => {});
   launch.addEventListener('click', () => void select());
+  if (opts.button === false) launch.style.display = 'none';
   root.append(launch);
 
   // Hidden, and the shortcut ignored, while AI is turned off in AI settings.
@@ -311,8 +316,8 @@ export function startAsk(opts: AskOptions = {}): void {
       const region = readRegion(box, IGNORE);
       // The whole page: all its text, and the files attached to it (read while the question is typed).
       let files: Promise<FilesResponse> | undefined;
-      if (whole) {
-        region.context = pageText(IGNORE);
+      if (whole) region.context = pageText(IGNORE);
+      if (whole && opts.files !== false) {
         const req: AskFiles = { type: 'pluset:ask:files', url: location.href, links: fileLinks() };
         files = send<FilesResponse>(req).catch((e): FilesResponse => ({ ok: false, error: errorText(e) }));
       }
