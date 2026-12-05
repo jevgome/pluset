@@ -4,24 +4,38 @@
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ClaudeError } from './claude.mjs';
 
-const CANDIDATES = ['soffice', 'libreoffice'];
+/**
+ * Where LibreOffice may be: on the PATH (Linux packages), or where its installer puts it on a
+ * Mac or on Windows, which don't add it to the PATH.
+ */
+export function officeCandidates(platform = process.platform, env = process.env, home = homedir()) {
+  if (platform === 'darwin') return ['/Applications/LibreOffice.app/Contents/MacOS/soffice', join(home, 'Applications', 'LibreOffice.app', 'Contents', 'MacOS', 'soffice'), 'soffice'];
+  if (platform === 'win32') {
+    const dirs = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs')].filter(Boolean);
+    return [...dirs.map((d) => join(d, 'LibreOffice', 'program', 'soffice.exe')), 'soffice.exe'];
+  }
+  return ['soffice', 'libreoffice'];
+}
 
 /** The LibreOffice command on this computer, or null if it isn't installed. */
-export function findSoffice(candidates = CANDIDATES) {
+export function findSoffice(candidates = officeCandidates()) {
   return candidates.reduce(
     (found, bin) =>
       found.then(
         (hit) =>
           hit ??
-          new Promise((resolve) => {
-            const child = spawn(bin, ['--version'], { stdio: 'ignore' });
-            child.on('error', () => resolve(null));
-            child.on('close', (code) => resolve(code === 0 ? bin : null));
-          }),
+          // A full path just has to exist (on Windows, starting soffice.exe to ask its version can open a window).
+          (isAbsolute(bin)
+            ? Promise.resolve(existsSync(bin) ? bin : null)
+            : new Promise((resolve) => {
+                const child = spawn(bin, ['--version'], { stdio: 'ignore', windowsHide: true });
+                child.on('error', () => resolve(null));
+                child.on('close', (code) => resolve(code === 0 ? bin : null));
+              })),
       ),
     Promise.resolve(null),
   );
@@ -153,7 +167,7 @@ function convertOnce({ bin, bytes, env, profile, signal, timeoutMs }) {
     const input = join(dir, 'slides.pptx');
     writeFileSync(input, bytes);
     const args = ['--headless', '--norestore', `-env:UserInstallation=${pathToFileURL(profile ?? join(dir, 'profile')).href}`, '--convert-to', 'pdf', '--outdir', dir, input];
-    const child = spawn(bin, args, { cwd: dir, env, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(bin, args, { cwd: dir, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     let stderr = '';
     let settled = false;
     const finish = (fn) => {

@@ -6,6 +6,15 @@ import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
+const exists = (path) => {
+  try {
+    accessSync(path, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const runnable = (path) => {
   try {
     accessSync(path, constants.X_OK);
@@ -17,14 +26,28 @@ const runnable = (path) => {
 
 /**
  * The Claude Code command: `claude` if it's on the PATH, else where its installer puts it.
- * Started in the background (at Windows login), the helper doesn't get the PATH a terminal
- * has, which usually adds ~/.local/bin.
+ * Started by Chrome or at login, the helper doesn't get the PATH a terminal has, which
+ * usually adds ~/.local/bin. Returns [command, ...arguments before Claude Code's own].
  */
-export function findClaude(env = process.env, home = homedir()) {
-  const onPath = (env.PATH ?? '').split(delimiter).filter(Boolean).some((dir) => runnable(join(dir, 'claude')));
-  if (onPath) return 'claude';
+export function findClaude(env = process.env, home = homedir(), platform = process.platform) {
+  const dirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  if (platform === 'win32') {
+    // The native installer's claude.exe can be started directly.
+    const exes = [...dirs.map((d) => join(d, 'claude.exe')), join(home, '.local', 'bin', 'claude.exe')];
+    const exe = exes.find(exists);
+    if (exe) return [exe];
+    // npm's claude.cmd can't be started without a shell (which would mangle the prompt): run its script with Node.
+    const npmDirs = [...dirs, env.APPDATA && join(env.APPDATA, 'npm')].filter(Boolean);
+    for (const d of npmDirs) {
+      const cli = join(d, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+      if (exists(join(d, 'claude.cmd')) && exists(cli)) return [process.execPath, cli];
+    }
+    return ['claude.exe'];
+  }
+  if (dirs.some((dir) => runnable(join(dir, 'claude')))) return ['claude'];
   const places = [join(home, '.local', 'bin', 'claude'), join(home, '.claude', 'local', 'claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude'];
-  return places.find(runnable) ?? 'claude';
+  const found = places.find(runnable);
+  return [found ?? 'claude'];
 }
 
 export const ALLOWED_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);
@@ -134,12 +157,13 @@ export function parseResult(stdout, { text = false } = {}) {
  * Without `schema` the answer is plain text; `onText` then receives it piece by piece as it is written.
  * Runs in an empty temporary directory so no project files or instructions are picked up.
  */
-export function runClaude({ bin = findClaude(), model, system, schema, effort, prompt, content, onText, signal, timeoutMs = 10 * 60_000 }) {
+export function runClaude({ bin, model, system, schema, effort, prompt, content, onText, signal, timeoutMs = 10 * 60_000 }) {
   return new Promise((resolve, reject) => {
     const cwd = mkdtempSync(join(tmpdir(), 'pluset-'));
     const stream = Array.isArray(content) && content.length > 0;
     const partial = !schema && typeof onText === 'function';
-    const child = spawn(bin, buildArgs({ model, system, schema, effort, stream, partial }), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const [command, ...pre] = bin ? [bin] : findClaude();
+    const child = spawn(command, [...pre, ...buildArgs({ model, system, schema, effort, stream, partial })], { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     let pending = '';
     if (partial) {
@@ -177,7 +201,7 @@ export function runClaude({ bin = findClaude(), model, system, schema, effort, p
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', (e) =>
       finish(() =>
-        reject(new ClaudeError('not_found', e.code === 'ENOENT' ? `Couldn't find the "${bin}" command. Is Claude Code installed?` : e.message)),
+        reject(new ClaudeError('not_found', e.code === 'ENOENT' ? `Couldn't find the "${command}" command. Is Claude Code installed?` : e.message)),
       ),
     );
     child.on('close', (code) =>

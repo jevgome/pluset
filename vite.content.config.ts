@@ -1,13 +1,12 @@
 // Builds for the content scripts, each one self-contained classic script (content scripts
-// can't import ES module chunks). Run after the main build, once per script:
-// CONTENT=explain (zyBooks pages, content.js) and CONTENT=ask (HuskyCT pages, ask.js).
+// can't import ES module chunks). Run after the main build, once per script, picked with
+// --mode (works in every shell, unlike an environment variable): explain (zyBooks pages,
+// content.js) and ask (HuskyCT pages, ask.js).
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const SCRIPTS = { explain: { entry: 'src/content/explain.ts', file: 'content.js', name: 'plusetExplain' }, ask: { entry: 'src/content/ask.ts', file: 'ask.js', name: 'plusetAsk' } };
-const script = SCRIPTS[(process.env.CONTENT ?? 'explain') as keyof typeof SCRIPTS];
-if (!script) throw new Error(`Unknown CONTENT=${process.env.CONTENT}`);
 
 /**
  * Chrome refuses content scripts containing Unicode noncharacters such as U+FFFF
@@ -26,17 +25,21 @@ function asciiOnly(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [asciiOnly()],
-  build: {
-    outDir: 'dist',
-    emptyOutDir: false,
-    target: 'chrome120',
-    lib: {
-      entry: `${root}${script.entry}`,
-      formats: ['iife'],
-      name: script.name,
-      fileName: () => script.file,
+export default defineConfig(({ mode }) => {
+  const script = SCRIPTS[mode as keyof typeof SCRIPTS];
+  if (!script) throw new Error(`Build a content script with --mode explain or --mode ask (got "${mode}").`);
+  return {
+    plugins: [asciiOnly()],
+    build: {
+      outDir: 'dist',
+      emptyOutDir: false,
+      target: 'chrome120',
+      lib: {
+        entry: `${root}${script.entry}`,
+        formats: ['iife'],
+        name: script.name,
+        fileName: () => script.file,
+      },
     },
-  },
+  };
 });

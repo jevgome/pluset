@@ -6,7 +6,7 @@
   "description": "Browser extension that turns zyBooks sections into extra practice problems.",
   "scripts": {
     "prebuild": "node scripts/check-node.cjs",
-    "build": "tsc --noEmit && vite build && CONTENT=explain vite build -c vite.content.config.ts && CONTENT=ask vite build -c vite.content.config.ts",
+    "build": "tsc --noEmit && vite build && vite build -c vite.content.config.ts --mode explain && vite build -c vite.content.config.ts --mode ask",
     "watch": "vite build --watch",
     "typecheck": "tsc --noEmit",
     "pretest": "node scripts/check-node.cjs",
@@ -14,8 +14,7 @@
     "helper": "node helper/server.mjs",
     "helper:install": "node scripts/check-node.cjs && node scripts/helper-service.mjs install",
     "helper:uninstall": "node scripts/check-node.cjs && node scripts/helper-service.mjs uninstall",
-    "helper:status": "node scripts/check-node.cjs && node scripts/helper-service.mjs status",
-    "helper:stop": "node scripts/check-node.cjs && node scripts/helper-service.mjs stop"
+    "helper:status": "node scripts/check-node.cjs && node scripts/helper-service.mjs status"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
