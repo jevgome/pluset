@@ -217,8 +217,12 @@ function editSource(src: SourceConfig) {
   openEditSource(viewerPanel(), space, src, adapter, () => void refreshClasses().then(() => (showEmpty(), adapter.status === 'auto' ? syncSource(src.id) : undefined)), showEmpty);
 }
 
-/** The sync running now. `quiet`: started on its own, and saying nothing unless something changed. */
-let syncing: { sourceId: string; name: string; quiet: boolean; held: string[] } | null = null;
+/**
+ * The sync running now. `quiet`: started on its own, so it says nothing at the end unless
+ * something changed. `shown`: its progress is in the log (a click on its button shows or hides
+ * it). `lines`: all its progress so far, to show again.
+ */
+let syncing: { sourceId: string; name: string; quiet: boolean; shown: boolean; lines: string[] } | null = null;
 
 /** Marks the Sync button of the source being synced. */
 function showSyncing() {
@@ -226,7 +230,7 @@ function showSyncing() {
     const busy = syncing?.sourceId === id;
     button.classList.toggle('is-busy', busy);
     button.textContent = busy ? 'Syncing…' : 'Sync';
-    button.title = busy ? 'Syncing now. Click to see its progress.' : '';
+    button.title = !busy ? '' : syncing!.shown ? 'Syncing now. Click to hide its progress.' : 'Syncing now. Click to see its progress.';
   }
 }
 
@@ -236,24 +240,31 @@ async function syncSource(sourceId: string, quiet = false) {
   if (syncing) {
     // Only one sync at a time. A click during one shows what it's doing instead of nothing.
     if (quiet) return;
-    if (syncing.quiet && syncing.sourceId === sourceId) {
-      syncing.quiet = false;
-      syncLog.replaceChildren();
-      log(`Syncing ${syncing.name}… (it had started on its own)`);
-      syncing.held.forEach((m) => log(m));
-    } else if (syncing.sourceId !== sourceId) {
+    if (syncing.sourceId !== sourceId) {
       log(`Still syncing ${syncing.name}. This one can sync once it’s done.`, 'error');
-    } else log(`Still syncing ${syncing.name}…`);
+      return;
+    }
+    // Its own button shows or hides its progress.
+    syncing.shown = !syncing.shown;
+    syncLog.replaceChildren();
+    if (syncing.shown) {
+      log(`Syncing ${syncing.name}…${syncing.quiet ? ' (it started on its own)' : ''}`);
+      syncing.lines.forEach((m) => log(m));
+    }
+    showSyncing();
     return;
   }
   const src = space.sources.find((s) => s.id === sourceId);
   if (!src) return;
   const adapter = adapterFor(src.kind);
   if (!adapter.sync) return;
-  const run = { sourceId, name: src.name, quiet, held: [] as string[] };
+  const run = { sourceId, name: src.name, quiet, shown: !quiet, lines: [] as string[] };
   syncing = run;
   showSyncing();
-  const say = (m: string) => (run.quiet ? void run.held.push(m) : log(m));
+  const say = (m: string) => {
+    run.lines.push(m);
+    if (run.shown) log(m);
+  };
   if (!quiet) {
     syncLog.replaceChildren();
     log(`Syncing ${src.name}…`);
@@ -262,16 +273,17 @@ async function syncSource(sourceId: string, quiet = false) {
   try {
     const res = await adapter.sync({ space, source: src as never, onProgress: say, signal: controller.signal });
     const changed = res.added + res.updated + (res.removed ?? 0);
-    quiet = run.quiet; // clicked while it ran: report like a clicked sync
-    const held = run.held;
-    if (quiet && !changed && !res.failed.length) return;
-    if (quiet) {
+    // Started on its own and never looked at: a word only if something changed or failed.
+    const unseen = run.quiet && !run.shown;
+    if (unseen && !changed && !res.failed.length) return;
+    if (!run.shown) {
+      // Its progress was hidden: just what changed, then the result.
       syncLog.replaceChildren();
-      log(`${src.name} changed since last time:`);
-      held.filter((m) => /^[✓↻−]/.test(m)).forEach((m) => log(m));
+      log(changed ? `${src.name} changed since last time:` : `Synced ${src.name}.`);
+      run.lines.filter((m) => /^[✓↻−]/.test(m)).forEach((m) => log(m));
     }
     if (res.message) log(res.message, changed || res.unchanged ? 'info' : 'error');
-    if (res.needsSetup && !quiet) editSource(src);
+    if (res.needsSetup && !unseen) editSource(src);
     for (const f of res.failed) log(`✗ ${f}`, 'error');
     if (changed || res.unchanged) {
       const parts = [res.added && `${res.added} new`, res.updated && `${res.updated} updated`, res.removed && `${res.removed} removed`, res.unchanged && `${res.unchanged} unchanged`].filter(Boolean);
