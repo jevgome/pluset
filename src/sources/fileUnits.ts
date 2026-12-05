@@ -251,7 +251,9 @@ async function pdfPage(doc: PdfDoc, n: number): Promise<{ image: Blob | null; li
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(viewport.width);
   canvas.height = Math.round(viewport.height);
-  await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
+  // 'print' draws without waiting for animation frames, which Chrome stops in background tabs
+  // (with the default, a sync stalls while you're on another tab).
+  await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport, intent: 'print' }).promise;
   const image = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
   const layer = textLayer(content, base);
   page.cleanup();
