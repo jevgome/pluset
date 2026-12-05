@@ -168,8 +168,16 @@ export interface Section {
 /** How a unit is labeled (and keyed) within its class. */
 export const sectionLabel = (s: { unit: string }) => s.unit;
 
-/** Whether a unit's title adds anything to its label (not for "Lecture 1 Pipe flow" titled "Pipe flow"). */
-export const titleAddsToLabel = (unit: string, title: string | null | undefined) => !!title && !unit.toLowerCase().includes(title.toLowerCase().trim());
+/** A placeholder title PowerPoint or Word fills in for an unnamed file ("PowerPoint Presentation - Slide 1"). */
+export const isPlaceholderTitle = (title: string) =>
+  /^(?:\s*(?:(?:microsoft\s+)?(?:powerpoint|office)\s+presentation|presentation\s*\d*|slide\s*\d+|untitled|document\s*\d*)\s*[-–—:|]?)+$/i.test(title);
+
+/**
+ * Whether a unit's title adds anything to its label (not for "Lecture 1 Pipe flow" titled
+ * "Pipe flow", nor for a placeholder like "PowerPoint Presentation").
+ */
+export const titleAddsToLabel = (unit: string, title: string | null | undefined) =>
+  !!title?.trim() && !isPlaceholderTitle(title) && !unit.toLowerCase().includes(title.toLowerCase().trim());
 
 /** The label a zyBooks section gets by default ("8.5"). */
 export const zyLabel = (chapter: number, section: number) => `${chapter}.${section}`;

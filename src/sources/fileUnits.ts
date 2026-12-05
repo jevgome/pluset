@@ -5,7 +5,7 @@
 
 import { decodeXml, docxXmlToText } from '../ai/studyGuide';
 import { putAsset } from '../core/assets';
-import type { Block, ImageRef, Section } from '../core/model';
+import { isPlaceholderTitle, type Block, type ImageRef, type Section } from '../core/model';
 import { readZip } from '../core/zip';
 import { markdownImageRefs, markdownTitle, markdownToHtml } from './markdown';
 import { pptxToPdf, slideConverter } from './slideRender';
@@ -384,5 +384,5 @@ async function pptxContent(file: File, b: Blocks, onProgress: (m: string) => voi
     }
     if (notesHtml) b.html(`<blockquote><p><b>Speaker notes:</b> ${notesHtml}</p></blockquote>`);
   }
-  return docTitle || null;
+  return docTitle && !isPlaceholderTitle(docTitle) ? docTitle : null;
 }
