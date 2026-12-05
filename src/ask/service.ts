@@ -189,7 +189,11 @@ const readable = (l: PageFileLink) => {
 async function files(msg: AskFiles): Promise<FilesResponse> {
   const stop = keepAlive();
   try {
-    const listed = await pageFiles(msg.url).catch(() => []);
+    let lookupError = '';
+    const listed = await pageFiles(msg.url).catch((e) => {
+      lookupError = message(e);
+      return [];
+    });
     const links: PageFileLink[] = [];
     const seen = new Set<string>();
     for (const l of [...listed, ...msg.links.filter(readable)]) {
@@ -198,7 +202,8 @@ async function files(msg: AskFiles): Promise<FilesResponse> {
       seen.add(key);
       links.push(l);
     }
-    if (!links.length) return { ok: true, files: [] };
+    // Nothing found because HuskyCT couldn't be asked: say why, rather than "no files".
+    if (!links.length) return lookupError ? { ok: false, error: lookupError } : { ok: true, files: [] };
     await ensureOffscreen();
     const req: OffscreenFilesRequest = { type: 'pluset:offscreen:files', links };
     const read = (await chrome.runtime.sendMessage(req)) as PageFile[] | undefined;
