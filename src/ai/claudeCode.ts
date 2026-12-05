@@ -33,11 +33,20 @@ async function call(opts: ClaudeCodeOptions, path: string, init: RequestInit = {
   }
 }
 
-/** Checks that the helper is running and the token is right. */
-export async function checkHelper(opts: ClaudeCodeOptions): Promise<void> {
+/** What the helper can do, from /health. */
+export interface HelperHealth {
+  /** Claude Code is installed (undefined from a helper older than this check). */
+  claude?: boolean;
+  /** LibreOffice is installed, for drawing PowerPoint slides. */
+  convert?: boolean;
+}
+
+/** Checks that the helper is running and the token is right; says what it can do. */
+export async function checkHelper(opts: ClaudeCodeOptions): Promise<HelperHealth> {
   const res = await call(opts, '/health');
   if (res.status === 401) throw new AiError('auth', 'The helper is running, but the token doesn’t match. Copy it again from the helper’s window, or clear the token field to use the helper Chrome starts.');
   if (!res.ok) throw new AiError('other', `The helper answered with HTTP ${res.status}.`);
+  return (await res.json().catch(() => ({}))) as HelperHealth;
 }
 
 /** A request part as a Messages API content block (what Claude Code's stream-json input takes). */

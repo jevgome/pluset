@@ -85,7 +85,7 @@ export function aiSectionPanel(section: Section): HTMLElement {
   void refresh();
   return h(
     'section',
-    { class: 'zy-card zy-card--ai' },
+    { class: 'zy-card zy-card--ai ai-only' },
     h('header', { class: 'zy-card__header' }, h('span', { class: 'zy-card__kind' }, 'AI practice problems'), h('span', { class: 'zy-card__caption' }, `Section ${label}`)),
     summary,
     list,

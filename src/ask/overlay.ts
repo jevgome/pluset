@@ -6,6 +6,7 @@
 // and HuskyCT pages (content scripts) and in the app; lives in a shadow root so neither
 // page's styles or handlers interfere.
 
+import { watchAiEnabled } from '../ai/enabled';
 import { answerSoFar, fileLinks, pageText, readRegion, renderAnswer, type Box } from './dom';
 import {
   ASK_PORT,
@@ -208,6 +209,14 @@ export function startAsk(opts: AskOptions = {}): void {
   launch.addEventListener('click', () => void select());
   root.append(launch);
 
+  // Hidden, and the shortcut ignored, while AI is turned off in AI settings.
+  let off = false;
+  watchAiEnabled((on) => {
+    off = !on;
+    host.style.display = on ? '' : 'none';
+    if (off) closePopup();
+  });
+
   let popup: HTMLElement | null = null;
   /** Stops the question the popup is waiting on, if any. */
   let cancelAsk: (() => void) | null = null;
@@ -287,7 +296,7 @@ export function startAsk(opts: AskOptions = {}): void {
   }
 
   async function select() {
-    if (selecting) return;
+    if (selecting || off) return;
     selecting = true;
     closePopup();
     launch.hidden = true;

@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module
-import { findClaude } from '../helper/claude.mjs';
+import { findClaude, locateClaude } from '../helper/claude.mjs';
+// @ts-expect-error plain JS module
+import { createHelper } from '../helper/server.mjs';
 // @ts-expect-error plain JS module
 import { officeCandidates } from '../helper/convert.mjs';
 // @ts-expect-error plain JS module
@@ -79,5 +81,23 @@ describe('finding programs on each OS', () => {
     expect(officeCandidates('darwin', {}, '/Users/me')[0]).toBe('/Applications/LibreOffice.app/Contents/MacOS/soffice');
     expect(officeCandidates('win32', { ProgramFiles: 'C:\\Program Files' }, 'C:\\Users\\me')[0]).toMatch(/LibreOffice[\\/]program[\\/]soffice\.exe$/);
     expect(officeCandidates('linux', {}, '/home/me')).toEqual(['soffice', 'libreoffice']);
+  });
+});
+
+describe('telling whether Claude Code is installed', () => {
+  it('finds nothing when it isn’t there', () => {
+    expect(locateClaude({ PATH: tmp() }, tmp(), 'linux')).toBeNull();
+    expect(locateClaude({ PATH: tmp() }, tmp(), 'win32')).toBeNull();
+    expect(findClaude({ PATH: tmp() }, tmp(), 'win32')).toEqual(['claude.exe']);
+  });
+
+  it('reports it in the helper’s health check', async () => {
+    for (const installed of [true, false]) {
+      const server = createHelper({ token: 't', hasClaude: () => installed, soffice: '/x/soffice' });
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/health`, { headers: { authorization: 'Bearer t' } });
+      expect((await res.json()).claude).toBe(installed);
+      server.close();
+    }
   });
 });

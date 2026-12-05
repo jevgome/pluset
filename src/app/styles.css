@@ -37,6 +37,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); }
+/* AI turned off ("None" in AI settings): every AI feature is hidden. */
+.ai-off .ai-only { display: none !important; }
 
 .layout { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
 

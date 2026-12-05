@@ -13,7 +13,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
+import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, locateClaude, runClaude } from './claude.mjs';
 import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
 
 export const VERSION = 7;
@@ -84,7 +84,16 @@ export function validContent(content) {
  * Creates the HTTP server. `run`, `convert` and `soffice` (the LibreOffice command, found
  * on first use) are injectable for tests.
  */
-export function createHelper({ token, run = runClaude, convert = convertToPdf, soffice = null, fonts = prepareFonts, log = () => {}, maxParallel = MAX_PARALLEL }) {
+export function createHelper({
+  token,
+  run = runClaude,
+  convert = convertToPdf,
+  soffice = null,
+  fonts = prepareFonts,
+  hasClaude = () => locateClaude() !== null,
+  log = () => {},
+  maxParallel = MAX_PARALLEL,
+}) {
   // Windows' fonts for the slides, set up on the first conversion (and reused after).
   let fontEnv = null;
   // One LibreOffice profile for every conversion (they run one at a time).
@@ -120,7 +129,8 @@ export function createHelper({ token, run = runClaude, convert = convertToPdf, s
     if (req.method === 'GET' && url.pathname === '/health') {
       // fonts: slides are drawn with the Windows fonts they use, when there are any (2: since version 7,
       // when that was made reliable; version 6 reported true).
-      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: 2 });
+      // claude: whether Claude Code is installed (looked for each time, in case it was installed meanwhile).
+      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: 2, claude: hasClaude() });
     }
     // /v1/convert: a PowerPoint file (raw bytes) in, the same slides as a PDF out.
     if (req.method === 'POST' && url.pathname === '/v1/convert') {

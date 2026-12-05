@@ -8,6 +8,7 @@ import { titleAddsToLabel, type Section } from '../core/model';
 import type { SessionOrder } from '../core/progress';
 import { getCurrentSpaceId, getSpace, listSpaces, setCurrentSpaceId, updateSpace, type SourceConfig, type Space } from '../core/spaces';
 import { deleteUnit, listUnits, loadUnit, type UnitMeta } from '../core/storage';
+import { aiEnabled, watchAiEnabled } from '../ai/enabled';
 import { startAsk } from '../ask/overlay';
 import { adapterFor } from '../sources';
 import { openAddFiles } from './addFilesPanel';
@@ -70,6 +71,13 @@ function log(text: string, tone: 'ok' | 'error' | 'info' = 'info') {
 }
 
 /** A fresh panel in the viewer (closing whatever was open there). */
+/** A panel for an AI task (problems, summaries, a cheat sheet), hidden while AI is off. */
+function aiPanel(): HTMLElement {
+  const el = viewerPanel();
+  el.classList.add('ai-only');
+  return el;
+}
+
 function viewerPanel(): HTMLElement {
   openUnit = null;
   positionKey = null;
@@ -502,7 +510,7 @@ async function selectedSections(): Promise<Section[]> {
 startPracticeBtn.addEventListener('click', async () => {
   if (!space) return;
   const sections = await selectedSections();
-  const ai = includeAiBox.checked ? await listAiProblems(space.id) : [];
+  const ai = includeAiBox.checked && (await aiEnabled()) ? await listAiProblems(space.id) : [];
   const el = viewerPanel();
   await refreshLibrary();
   await runSession(
@@ -519,7 +527,7 @@ startPracticeBtn.addEventListener('click', async () => {
 
 generateAiBtn.addEventListener('click', async () => {
   const sections = await selectedSections();
-  const el = viewerPanel();
+  const el = aiPanel();
   await refreshLibrary();
   generateAiBtn.disabled = true;
   try {
@@ -531,14 +539,14 @@ generateAiBtn.addEventListener('click', async () => {
 
 summarizeBtn.addEventListener('click', async () => {
   const sections = await selectedSections();
-  const el = viewerPanel();
+  const el = aiPanel();
   await refreshLibrary();
   await runSummaries(el, sections);
 });
 
 cheatSheetBtn.addEventListener('click', async () => {
   if (!space) return;
-  const el = viewerPanel();
+  const el = aiPanel();
   await refreshLibrary();
   cheatSheet = { el, panel: mountCheatSheet(el, space.id, selectedSections) };
 });
@@ -547,6 +555,11 @@ cheatSheetBtn.addEventListener('click', async () => {
 
 watchAssetImages();
 void mountAiSettings($('ai-settings'));
+// "None" in AI settings hides every AI feature; an AI panel open in the viewer gives way to the last item read.
+watchAiEnabled((on) => {
+  document.body.classList.toggle('ai-off', !on);
+  if (!on && viewer.querySelector(':scope > .ai-only')) void showLastOpen();
+});
 startAsk({ tabId: async () => (await chrome.tabs.getCurrent())?.id });
 
 void (async () => {

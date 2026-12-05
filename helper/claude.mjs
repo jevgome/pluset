@@ -27,9 +27,10 @@ const runnable = (path) => {
 /**
  * The Claude Code command: `claude` if it's on the PATH, else where its installer puts it.
  * Started by Chrome or at login, the helper doesn't get the PATH a terminal has, which
- * usually adds ~/.local/bin. Returns [command, ...arguments before Claude Code's own].
+ * usually adds ~/.local/bin. Returns [command, ...arguments before Claude Code's own], or
+ * null if it isn't installed.
  */
-export function findClaude(env = process.env, home = homedir(), platform = process.platform) {
+export function locateClaude(env = process.env, home = homedir(), platform = process.platform) {
   const dirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
   if (platform === 'win32') {
     // The native installer's claude.exe can be started directly.
@@ -42,12 +43,17 @@ export function findClaude(env = process.env, home = homedir(), platform = proce
       const cli = join(d, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
       if (exists(join(d, 'claude.cmd')) && exists(cli)) return [process.execPath, cli];
     }
-    return ['claude.exe'];
+    return null;
   }
   if (dirs.some((dir) => runnable(join(dir, 'claude')))) return ['claude'];
   const places = [join(home, '.local', 'bin', 'claude'), join(home, '.claude', 'local', 'claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude'];
   const found = places.find(runnable);
-  return [found ?? 'claude'];
+  return found ? [found] : null;
+}
+
+/** The Claude Code command to run (the plain name if it can't be found, so the error says what's missing). */
+export function findClaude(env = process.env, home = homedir(), platform = process.platform) {
+  return locateClaude(env, home, platform) ?? [platform === 'win32' ? 'claude.exe' : 'claude'];
 }
 
 export const ALLOWED_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']);

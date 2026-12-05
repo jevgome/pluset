@@ -46,9 +46,9 @@
                 <option value="book">In order</option>
               </select>
             </label>
-            <label class="check"><input id="include-ai" type="checkbox" checked /><span>Include AI-generated problems</span></label>
+            <label class="check ai-only"><input id="include-ai" type="checkbox" checked /><span>Include AI-generated problems</span></label>
             <button id="start-practice" type="button" disabled>Practice selected</button>
-            <div class="gen-start">
+            <div class="gen-start ai-only">
               <select id="gen-count" aria-label="Number of AI problems to generate">
                 <option value="3">3</option>
                 <option value="5" selected>5</option>
@@ -56,8 +56,8 @@
               </select>
               <button id="generate-ai" type="button" class="secondary" disabled>Generate AI problems</button>
             </div>
-            <button id="summarize" type="button" class="secondary" disabled>Summarize selected</button>
-            <button id="cheat-sheet" type="button" class="secondary">Make a cheat sheet</button>
+            <button id="summarize" type="button" class="secondary ai-only" disabled>Summarize selected</button>
+            <button id="cheat-sheet" type="button" class="secondary ai-only">Make a cheat sheet</button>
           </div>
         </section>
 

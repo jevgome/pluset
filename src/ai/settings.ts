@@ -4,10 +4,12 @@
 
 import { claudeProvider, CLAUDE_MODELS } from './anthropic';
 import { claudeCodeProvider, CLAUDE_CODE_MODELS, DEFAULT_HELPER_URL } from './claudeCode';
+import { SETTINGS_KEY } from './enabled';
 import { helperAccess } from './helperLink';
 import type { AiProvider, ModelInfo } from './provider';
 
-export type ProviderId = 'anthropic' | 'claude-code';
+/** 'none': no AI; every AI feature is hidden. */
+export type ProviderId = 'anthropic' | 'claude-code' | 'none';
 
 export interface AiSettings {
   provider: ProviderId;
@@ -71,9 +73,18 @@ export const PROVIDERS: ProviderMeta[] = [
     help: 'Pay-as-you-go API access, billed separately from Claude subscriptions.',
     helpUrl: 'https://platform.claude.com/settings/keys',
   },
+  {
+    id: 'none',
+    label: 'None (no AI features)',
+    models: [],
+    keyLabel: '',
+    keyHint: '',
+    help: 'AI features are turned off and hidden: generated problems, summaries, cheat sheets and Ask. Everything else works as usual. Choose a provider here to turn them back on.',
+    helpUrl: null,
+  },
 ];
 
-const KEY = 'ai:settings';
+const KEY = SETTINGS_KEY;
 
 export async function loadSettings(): Promise<AiSettings> {
   const got = await chrome.storage.local.get(KEY);
@@ -99,6 +110,7 @@ export function modelInfo(s: AiSettings, id: string): ModelInfo | undefined {
 
 /** Builds the configured provider, or explains what's missing. */
 export function createProvider(s: AiSettings): AiProvider {
+  if (s.provider === 'none') throw new Error('AI features are turned off. Choose a provider in AI settings to use them.');
   const key = s.apiKeys[s.provider]?.trim();
   // The helper: the one Chrome starts, or a hand-started one whose token is in the settings.
   if (s.provider === 'claude-code') return withEffort(claudeCodeProvider(() => helperAccess({ helperUrl: s.helperUrl, token: key })), s.effort);

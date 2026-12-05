@@ -29,9 +29,15 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
     providerSelect.addEventListener('change', () => {
       const id = providerSelect.value as ProviderId;
       const models = providerMeta(id).models;
-      const keep = (m: string) => (models.some((x) => x.id === m) ? m : models[0]!.id);
+      // "None" has no models: keep the chosen ones for when AI is turned back on.
+      const keep = (m: string) => (!models.length || models.some((x) => x.id === m) ? m : models[0]!.id);
       void update({ provider: id, generatorModel: keep(s.generatorModel), reviewerModel: keep(s.reviewerModel) }, true);
     });
+
+    if (s.provider === 'none') {
+      container.replaceChildren(h('label', { class: 'field' }, h('span', {}, 'Provider'), providerSelect), h('p', { class: 'hint' }, meta.help), status);
+      return;
+    }
 
     const keyInput = h('input', { id: 'ai-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: meta.keyHint }) as HTMLInputElement;
     keyInput.value = s.apiKeys[s.provider] ?? '';
@@ -79,8 +85,13 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
         try {
           const manual = (s.apiKeys['claude-code'] ?? '').trim();
           const native = manual ? null : await nativeHelper();
-          await checkHelper(await helperAccess({ helperUrl: s.helperUrl, token: manual }));
-          setStatus(native && 'url' in native ? 'Connected to the helper (Chrome starts it when Pluset needs it).' : 'Connected to the helper.');
+          const health = await checkHelper(await helperAccess({ helperUrl: s.helperUrl, token: manual }));
+          if (health.claude === false) {
+            setStatus(
+              'Connected to the helper, but Claude Code isn’t installed on this computer (or the helper can’t find it). Install it from claude.com/claude-code and sign in by running "claude" once, or choose "Claude API" or "None" above.',
+              'error',
+            );
+          } else setStatus(native && 'url' in native ? 'Connected to the helper (Chrome starts it when Pluset needs it).' : 'Connected to the helper.');
         } catch (e) {
           setStatus(e instanceof Error ? e.message : String(e), 'error');
         }

@@ -127,6 +127,13 @@ Open **AI settings** at the bottom of the sidebar and choose a provider:
   the new code.
 - **Claude API (API key)** — pay-as-you-go API access, billed separately from subscriptions.
   The key is stored only in this browser and sent only to Anthropic.
+- **None** — no AI. Generated problems, summaries, cheat sheets and Ask are hidden (on zyBooks
+  and HuskyCT pages too); everything else works as usual. The helper is still worth setting up
+  for PowerPoint slides, which only need LibreOffice.
+
+**Test connection** also says if the helper can't find Claude Code on this computer. Install it
+from claude.com/claude-code (it needs a Claude Pro or Max plan) and sign in by running `claude`
+once, or use an API key or None instead.
 
 Two more settings trade thoroughness and speed:
 
