@@ -2,6 +2,7 @@
 // Saves on every change and re-renders when the provider changes.
 
 import { checkHelper, DEFAULT_HELPER_URL } from '../ai/claudeCode';
+import { helperAccess, nativeHelper } from '../ai/helperLink';
 import { loadSettings, MAX_PARALLEL, PROVIDERS, providerMeta, saveSettings, type AiSettings, type EffortSetting, type ProviderId } from '../ai/settings';
 import { h } from './dom';
 
@@ -76,14 +77,16 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
       test.addEventListener('click', async () => {
         setStatus('Checking…', 'info');
         try {
-          await checkHelper({ url: s.helperUrl || DEFAULT_HELPER_URL, token: (s.apiKeys['claude-code'] ?? '').trim() });
-          setStatus('Connected to the helper.');
+          const manual = (s.apiKeys['claude-code'] ?? '').trim();
+          const native = manual ? null : await nativeHelper();
+          await checkHelper(await helperAccess({ helperUrl: s.helperUrl, token: manual }));
+          setStatus(native && 'url' in native ? 'Connected to the helper (Chrome starts it when Pluset needs it).' : 'Connected to the helper.');
         } catch (e) {
           setStatus(e instanceof Error ? e.message : String(e), 'error');
         }
       });
       providerFields.push(
-        h('label', { class: 'field' }, h('span', {}, 'Helper address'), urlInput),
+        h('label', { class: 'field' }, h('span', {}, 'Helper address (only for a helper you start yourself)'), urlInput),
         test,
         checkbox('Send figure images and PDFs (better results, uses more of your limits)', s.sendImages, (v) => void update({ sendImages: v })),
       );
@@ -115,7 +118,7 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
         'p',
         { class: 'hint' },
         'For summaries: how many sections are written at the same time. Same total usage, finishes sooner, but more likely to hit a rate limit.',
-        s.provider === 'claude-code' ? ' Needs the helper from this version or later (restart "npm run helper").' : '',
+        s.provider === 'claude-code' ? ' Needs the helper from this version or later (reload Pluset at chrome://extensions to restart it).' : '',
       ),
       status,
     );

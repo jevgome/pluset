@@ -8,14 +8,15 @@
 // pages are refused. Claude Code runs with no tools, so it can only return text.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, runClaude } from './claude.mjs';
 import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
 
-const VERSION = 7;
+export const VERSION = 7;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
@@ -221,7 +222,7 @@ export function createHelper({ token, run = runClaude, convert = convertToPdf, s
 }
 
 // Started directly: `node helper/server.mjs`
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const port = Number(process.env.PLUSET_HELPER_PORT || 48230);
   const tokenFile = join(homedir(), '.config', 'pluset', 'helper-token');
   const token = loadOrCreateToken(tokenFile);

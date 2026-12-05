@@ -3,9 +3,10 @@
 // login. No API key or API billing; usage counts toward the plan's limits. Images
 // and PDFs are passed through to Claude Code as content blocks.
 
+import { DEFAULT_HELPER_URL } from './helperLink';
 import { AiError, type AiErrorKind, type AiProvider, type ContentPart, type JsonRequest, type JsonResponse, type ModelInfo, type TextRequest, type TextResponse } from './provider';
 
-export const DEFAULT_HELPER_URL = 'http://localhost:48230';
+export { DEFAULT_HELPER_URL };
 
 export const CLAUDE_CODE_MODELS: ModelInfo[] = [
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (best quality)', price: null, vision: true },
@@ -28,14 +29,14 @@ async function call(opts: ClaudeCodeOptions, path: string, init: RequestInit = {
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw new AiError('cancelled', 'Cancelled.');
-    throw new AiError('network', 'Couldn’t reach the Pluset helper. Start it with "npm run helper" in the project folder, or have it start with Windows: "npm run helper:install".');
+    throw new AiError('network', 'Couldn’t reach the Pluset helper. Reload Pluset at chrome://extensions to start it again; if it was never set up, run "npm run helper:install" in the project folder once.');
   }
 }
 
 /** Checks that the helper is running and the token is right. */
 export async function checkHelper(opts: ClaudeCodeOptions): Promise<void> {
   const res = await call(opts, '/health');
-  if (res.status === 401) throw new AiError('auth', 'The helper is running, but the token doesn’t match. Copy it again from the helper’s window.');
+  if (res.status === 401) throw new AiError('auth', 'The helper is running, but the token doesn’t match. Copy it again from the helper’s window, or clear the token field to use the helper Chrome starts.');
   if (!res.ok) throw new AiError('other', `The helper answered with HTTP ${res.status}.`);
 }
 
@@ -58,7 +59,7 @@ function requireFeature(opts: ClaudeCodeOptions, feature: 'images' | 'stream', m
     check = (async () => {
       const res = await call(opts, '/health');
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (res.ok && !body[feature]) throw new AiError('other', `The Pluset helper is out of date and ${missing}. Stop it and run "npm run helper" again (one set up with "npm run helper:install" restarts itself within seconds).`);
+      if (res.ok && !body[feature]) throw new AiError('other', `The Pluset helper is out of date and ${missing}. Reload Pluset at chrome://extensions to restart it (or restart "npm run helper").`);
     })();
     check.catch(() => featureChecked.delete(key));
     featureChecked.set(key, check);
@@ -78,11 +79,13 @@ async function promptAndContent(opts: ClaudeCodeOptions, parts: ContentPart[]) {
 
 async function failure(res: Response): Promise<AiError> {
   const body = (await res.json().catch(() => ({}))) as { error?: string; kind?: string };
-  if (res.status === 401) return new AiError('auth', 'The Pluset helper rejected the token. Copy it again from the helper’s window into AI settings.');
+  if (res.status === 401) return new AiError('auth', 'The Pluset helper rejected the token. Copy it again from the helper’s window into AI settings, or clear it to use the helper Chrome starts.');
   return new AiError(KINDS[body.kind ?? ''] ?? 'other', body.error ?? `The helper answered with HTTP ${res.status}.`);
 }
 
-export function claudeCodeProvider(opts: ClaudeCodeOptions): AiProvider {
+/** `where`: the helper's address and token, or how to find them when a request is made. */
+export function claudeCodeProvider(where: ClaudeCodeOptions | (() => Promise<ClaudeCodeOptions>)): AiProvider {
+  const access = typeof where === 'function' ? where : async () => where;
   return {
     id: 'claude-code',
     label: 'Claude Code (your Claude plan)',
@@ -90,6 +93,7 @@ export function claudeCodeProvider(opts: ClaudeCodeOptions): AiProvider {
     async requestJson(req: JsonRequest): Promise<JsonResponse> {
       // Text-only requests go as one prompt. With images or PDFs, the blocks go too (the helper passes
       // them to Claude Code as a stream-json message); `prompt` stays as the text-only fallback.
+      const opts = await access();
       const { prompt, content } = await promptAndContent(opts, req.content);
       const res = await call(opts, '/v1/json', {
         method: 'POST',
@@ -102,6 +106,7 @@ export function claudeCodeProvider(opts: ClaudeCodeOptions): AiProvider {
     },
 
     async streamText(req: TextRequest): Promise<TextResponse> {
+      const opts = await access();
       await requireFeature(opts, 'stream', 'can’t stream answers');
       const { prompt, content } = await promptAndContent(opts, req.content);
       const res = await call(opts, '/v1/text', {

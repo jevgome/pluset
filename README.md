@@ -74,9 +74,10 @@ problems, summaries, cheat sheets and practice history.
    page, and PowerPoints keep each slide's text, pictures and speaker notes. Adding a file with
    the same name again replaces it.
 
-   To see PowerPoint slides as they look in PowerPoint, run the helper (below) and install
-   LibreOffice where it runs (`sudo apt install libreoffice-impress fonts-crosextra-carlito
-   fonts-crosextra-caladea` on Ubuntu/WSL). The helper turns each deck into images of its
+   To see PowerPoint slides as they look in PowerPoint, set up the helper (below) and install
+   LibreOffice where it runs: `sudo apt install libreoffice-impress fonts-crosextra-carlito
+   fonts-crosextra-caladea` on Ubuntu/WSL, or the installer from libreoffice.org on Windows and
+   macOS. The helper turns each deck into images of its
    slides, with the slide text tucked under each one. Synced slides already imported as text are
    redrawn on the next sync.
 3. Pick an item in the library to view it. Switch classes with the selector at the top; the
@@ -103,19 +104,27 @@ Open **AI settings** at the bottom of the sidebar and choose a provider:
 
 - **Claude Code (your Claude plan)** — no API key. Uses your Claude subscription through
   Claude Code on this computer:
-  1. In the project folder run `npm run helper` and keep that terminal open.
-  2. Copy the token it prints into **Helper token** and click **Test connection**.
+  1. Load Pluset at `chrome://extensions` (above), then in the project folder run
+     `npm run helper:install` once. It registers the helper with Chrome (and Edge, Brave or
+     Chromium, wherever Pluset is loaded).
+  2. Reload Pluset at `chrome://extensions` and click **Test connection**.
 
-  On Windows with WSL, `npm run helper:install` runs the helper in the background instead: it
-  starts at login with no window, restarts after updates and if it stops, and logs to
-  `~/.cache/pluset/helper.log`. `npm run helper:status` shows whether it's running and its token;
-  `npm run helper:uninstall` turns it off.
+  From then on the browser starts the helper whenever Pluset needs it and stops it when it
+  closes: nothing to start, no token to paste. This works on Windows, Windows with WSL (Chrome on
+  Windows, the project in WSL), macOS and Linux. Run `npm run helper:install` again only if you
+  move the project folder or load Pluset from somewhere else (with a new ID it can't find,
+  `npm run helper:install -- --id <id from chrome://extensions>`). `npm run helper:status` shows
+  what's registered and the end of the helper's log (`~/.cache/pluset/helper.log`);
+  `npm run helper:uninstall` removes it.
+
+  You can also run the helper in a terminal instead (`npm run helper`) and paste the token it
+  prints into **Helper token**.
 
   The helper listens only on this computer, accepts only requests with the token, refuses
   requests from web pages, and runs Claude Code with no tools (it can only return text).
   Usage counts toward your plan's limits. Figure images, PDFs and screenshots are passed to Claude
-  Code too (helper version 3 or later; restart `npm run helper` after updating, unless it runs in
-  the background).
+  Code too. After updating Pluset, reload it at `chrome://extensions` so the helper restarts with
+  the new code.
 - **Claude API (API key)** — pay-as-you-go API access, billed separately from subscriptions.
   The key is stored only in this browser and sent only to Anthropic.
 
@@ -126,8 +135,7 @@ Two more settings trade thoroughness and speed:
   or budget, but may miss details.
 - **Sections at once**: how many section summaries are written at the same time (1 to 3). Total
   usage is the same; the batch just finishes sooner, with a higher chance of hitting a rate limit.
-  With Claude Code, restart `npm run helper` after updating (a background helper restarts itself)
-  so the helper accepts parallel runs.
+  With Claude Code, the helper needs to be from the same update (reload Pluset to restart it).
 
 Then either open a section and use **Generate with AI** at the end of it, or tick several
 sections in the library and click **Generate AI problems**. Each run:

@@ -24,7 +24,8 @@
     "unlimitedStorage",
     "scripting",
     "offscreen",
-    "activeTab"
+    "activeTab",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://learn.zybooks.com/*",

@@ -1,3 +1,4 @@
+import { registerHelperLink } from './ai/helperLink';
 import { registerAskService } from './ask/service';
 import { registerExplainService } from './explain/service';
 
@@ -11,3 +12,6 @@ registerExplainService();
 
 // "Ask about a selection" on zyBooks pages and in the app (src/ask/).
 registerAskService();
+
+// The Pluset helper (Claude Code, LibreOffice), which Chrome starts on request (src/ai/helperLink.ts).
+registerHelperLink();

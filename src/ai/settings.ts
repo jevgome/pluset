@@ -4,6 +4,7 @@
 
 import { claudeProvider, CLAUDE_MODELS } from './anthropic';
 import { claudeCodeProvider, CLAUDE_CODE_MODELS, DEFAULT_HELPER_URL } from './claudeCode';
+import { helperAccess } from './helperLink';
 import type { AiProvider, ModelInfo } from './provider';
 
 export type ProviderId = 'anthropic' | 'claude-code';
@@ -56,9 +57,9 @@ export const PROVIDERS: ProviderMeta[] = [
     id: 'claude-code',
     label: 'Claude Code (your Claude plan)',
     models: CLAUDE_CODE_MODELS,
-    keyLabel: 'Helper token',
-    keyHint: 'printed by "npm run helper" (or "npm run helper:status")',
-    help: 'Uses your Claude subscription through Claude Code, no API key needed. Run "npm run helper" in the project folder and keep it open while generating, or "npm run helper:install" to run it in the background from Windows login.',
+    keyLabel: 'Helper token (only for a helper you start yourself)',
+    keyHint: 'leave empty: Chrome starts the helper',
+    help: 'Uses your Claude subscription through Claude Code, no API key needed. Run "npm run helper:install" in the project folder once; Chrome then starts the helper whenever Pluset needs it.',
     helpUrl: null,
   },
   {
@@ -99,11 +100,10 @@ export function modelInfo(s: AiSettings, id: string): ModelInfo | undefined {
 /** Builds the configured provider, or explains what's missing. */
 export function createProvider(s: AiSettings): AiProvider {
   const key = s.apiKeys[s.provider]?.trim();
+  // The helper: the one Chrome starts, or a hand-started one whose token is in the settings.
+  if (s.provider === 'claude-code') return withEffort(claudeCodeProvider(() => helperAccess({ helperUrl: s.helperUrl, token: key })), s.effort);
   if (!key) throw new Error(`Add your ${providerMeta(s.provider).keyLabel.toLowerCase()} in AI settings first.`);
-  const provider =
-    s.provider === 'anthropic'
-      ? claudeProvider({ apiKey: key, fallbacks: s.fallbacks })
-      : claudeCodeProvider({ url: s.helperUrl || DEFAULT_HELPER_URL, token: key });
+  const provider = claudeProvider({ apiKey: key, fallbacks: s.fallbacks });
   return withEffort(provider, s.effort);
 }
 
