@@ -29,7 +29,7 @@ function load(url: string): Promise<TextLayer | null> {
   return p;
 }
 
-function layerEl(layer: TextLayer): HTMLElement {
+export function layerEl(layer: TextLayer): HTMLElement {
   const el = document.createElement('div');
   el.className = 'text-layer';
   for (const [text, left, top, size, width, angle, eol] of layer.items) {
@@ -44,9 +44,85 @@ function layerEl(layer: TextLayer): HTMLElement {
     const turns = [angle ? `rotate(${angle}rad)` : '', Math.abs(scale - 1) > 0.01 ? `scaleX(${scale.toFixed(4)})` : ''].filter(Boolean);
     if (turns.length) span.style.transform = turns.join(' ');
     el.append(span);
+    // Line ends, so copied text keeps its lines (placed out of the way, never shown).
     if (eol) el.append(document.createElement('br'));
   }
+  const end = document.createElement('div');
+  end.className = 'text-layer__end';
+  el.append(end);
+  watchSelection(el, end);
   return el;
+}
+
+/*
+ * Selecting across invisible text, as pdf.js does it (web/text_layer_builder.js). Over empty
+ * parts of the slide Chrome would pick whichever text comes nearest in the page's order, so the
+ * highlight jumped far from the pointer. While selecting, an unselectable cover sits over the
+ * empty parts; and in Chrome before 148, it moves next to the moving end of the selection.
+ */
+const layers = new Map<HTMLElement, HTMLElement>();
+let listening = false;
+
+function watchSelection(layer: HTMLElement, end: HTMLElement): void {
+  layers.set(layer, end);
+  layer.addEventListener('mousedown', () => layer.classList.add('selecting'));
+  if (listening) return;
+  listening = true;
+
+  const reset = (end: HTMLElement, layer: HTMLElement) => {
+    if (!layer.isConnected) return void layers.delete(layer);
+    layer.append(end);
+    end.style.userSelect = '';
+    layer.classList.remove('selecting');
+  };
+  const resetAll = () => layers.forEach(reset);
+  let pointerDown = false;
+  document.addEventListener('pointerdown', () => (pointerDown = true));
+  document.addEventListener('pointerup', () => {
+    pointerDown = false;
+    resetAll();
+  });
+  window.addEventListener('blur', () => {
+    pointerDown = false;
+    resetAll();
+  });
+  document.addEventListener('keyup', () => !pointerDown && resetAll());
+
+  const chrome = /\bChrome\/(\d+)\b/.exec(navigator.userAgent)?.[1];
+  const moveCover = !!chrome && Number(chrome) < 148;
+  let prev: Range | null = null;
+  document.addEventListener('selectionchange', () => {
+    const selection = document.getSelection();
+    if (!selection?.rangeCount) return resetAll();
+    const active = new Set<HTMLElement>();
+    for (let i = 0; i < selection.rangeCount; i++) {
+      const range = selection.getRangeAt(i);
+      if (range.collapsed && !pointerDown) continue;
+      for (const layer of layers.keys()) if (range.intersectsNode(layer)) active.add(layer);
+    }
+    for (const [layer, end] of layers) {
+      if (active.has(layer)) layer.classList.add('selecting');
+      else reset(end, layer);
+    }
+    if (!moveCover) return;
+    const range = selection.getRangeAt(0);
+    const movingStart = !!prev && (range.compareBoundaryPoints(Range.END_TO_END, prev) === 0 || range.compareBoundaryPoints(Range.START_TO_END, prev) === 0);
+    let anchor: Node | null = movingStart ? range.startContainer : range.endContainer;
+    if (anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+    if (!movingStart && range.endOffset === 0 && anchor) {
+      do {
+        while (anchor && !anchor.previousSibling) anchor = anchor.parentNode;
+        anchor = anchor?.previousSibling ?? null;
+      } while (anchor && !anchor.childNodes.length);
+    }
+    const layer = anchor?.parentElement?.closest<HTMLElement>('.text-layer');
+    const end = layer && layers.get(layer);
+    if (anchor && end) {
+      end.style.userSelect = 'text';
+      anchor.parentElement!.insertBefore(end, movingStart ? anchor : anchor.nextSibling);
+    }
+    prev = range.cloneRange();
+  });
 }
 
 const BUBBLE =

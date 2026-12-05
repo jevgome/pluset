@@ -152,10 +152,15 @@ button.library__delete:not(:disabled):active { box-shadow: none; }
 .zy-slide img { display: block; width: 100%; border: 1px solid var(--border); border-radius: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .zy-slide .slide-page { position: relative; container-type: inline-size; overflow: hidden; border: 1px solid var(--border); border-radius: 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .zy-slide .slide-page img { border: 0; border-radius: 0; box-shadow: none; }
-/* Invisible words over the slide picture, so its text can be selected and copied. */
-.zy-slide .text-layer { position: absolute; inset: 0; line-height: 1; font-family: sans-serif; cursor: text; }
-.zy-slide .text-layer span { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; }
+/* Invisible words over the slide picture, so its text can be selected and copied (only the words: not the picture). */
+.zy-slide .slide-page img { user-select: none; -webkit-user-drag: none; }
+.zy-slide .text-layer { position: absolute; inset: 0; overflow: clip; line-height: 1; font-family: sans-serif; z-index: 0; }
+.zy-slide .text-layer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; user-select: text; z-index: 1; }
 .zy-slide .text-layer ::selection { background: rgba(29, 63, 216, 0.28); color: transparent; }
+.zy-slide .text-layer br::selection { background: transparent; }
+/* Covers the empty parts while selecting, so the highlight follows the pointer (see textLayer.ts). */
+.zy-slide .text-layer__end { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+.zy-slide .text-layer.selecting .text-layer__end { top: 0; }
 .zy-slide .slide-row { display: flex; align-items: flex-start; gap: 6px; }
 .zy-slide .slide-row .slide-page { flex: 1; min-width: 0; }
 /* Speaker notes: a speech bubble beside the slide that opens leftward, over the slide, on hover. */
