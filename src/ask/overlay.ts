@@ -33,6 +33,9 @@ const CROSSHAIR = (() => {
 
 /** Where Ask remembers whether to send the page's text and files (default: yes). */
 const INCLUDE_KEY = 'ask:includePage';
+/** Where the Ask window was last dragged to (left/top in pixels), used for the next one. */
+const POSITION_KEY = 'ask:position';
+type Position = { left: number; top: number };
 
 const CSS = `
 :host { all: initial; }
@@ -231,6 +234,17 @@ export function startAsk(opts: AskOptions = {}): void {
     off = !on;
     host.style.display = on ? '' : 'none';
     if (off) closePopup();
+  });
+
+  // Where the student last dragged the window: loaded now, so it opens there without a jump.
+  let savedPosition: Position | null = null;
+  const readPosition = (v: unknown) => {
+    const p = v as Partial<Position> | undefined;
+    savedPosition = p && Number.isFinite(p.left) && Number.isFinite(p.top) ? { left: p.left!, top: p.top! } : null;
+  };
+  void chrome.storage.local.get(POSITION_KEY).then((got) => readPosition(got[POSITION_KEY]), () => {});
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && POSITION_KEY in changes) readPosition(changes[POSITION_KEY]!.newValue);
   });
 
   let popup: HTMLElement | null = null;
@@ -436,8 +450,14 @@ export function startAsk(opts: AskOptions = {}): void {
       top = box.top + box.height + 12;
       if (top + Math.max(h, 320) > window.innerHeight - 12) top = box.top - Math.max(h, 320) - 12;
     }
-    pop.style.left = `${Math.max(12, left)}px`;
-    pop.style.top = `${Math.max(12, Math.min(top, window.innerHeight - Math.max(h, 320) - 12))}px`;
+    if (savedPosition) {
+      // Where it was last dragged to, kept on screen.
+      pop.style.left = `${Math.max(0, Math.min(savedPosition.left, window.innerWidth - w))}px`;
+      pop.style.top = `${Math.max(0, Math.min(savedPosition.top, window.innerHeight - Math.min(h, 120)))}px`;
+    } else {
+      pop.style.left = `${Math.max(12, left)}px`;
+      pop.style.top = `${Math.max(12, Math.min(top, window.innerHeight - Math.max(h, 320) - 12))}px`;
+    }
 
     // Drag by the header.
     head.addEventListener('pointerdown', (e) => {
@@ -451,7 +471,17 @@ export function startAsk(opts: AskOptions = {}): void {
         pop.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, m.clientY - dy))}px`;
       };
       head.addEventListener('pointermove', move);
-      head.addEventListener('pointerup', () => head.removeEventListener('pointermove', move), { once: true });
+      head.addEventListener(
+        'pointerup',
+        () => {
+          head.removeEventListener('pointermove', move);
+          const r2 = pop.getBoundingClientRect();
+          if (r2.left === r.left && r2.top === r.top) return; // a click, not a move
+          savedPosition = { left: Math.round(r2.left), top: Math.round(r2.top) };
+          void chrome.storage.local.set({ [POSITION_KEY]: savedPosition }).catch(() => {});
+        },
+        { once: true },
+      );
     });
 
     close.addEventListener('click', () => {

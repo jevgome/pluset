@@ -213,7 +213,8 @@ typing to ask about the whole page, or press Enter to have the whole page explai
 small window opens: finish your question and press Enter (Enter with no question asks for an
 explanation of what you selected). The
 answer comes from the model chosen in AI settings, and you can keep asking follow-ups. Drag the
-window by its title bar; the select icon in it starts a new selection.
+window by its title bar (it opens where you last left it, on every site); the select icon in it
+starts a new selection.
 
 On any other website, press **Alt+Shift+Q** (there's no button there). It works the same way,
 with the page's text and a screenshot, but doesn't look for attached files. Pages no extension can
