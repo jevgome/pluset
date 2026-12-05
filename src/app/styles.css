@@ -131,6 +131,11 @@ button.library__delete:not(:disabled):active { box-shadow: none; }
 .zy-section { max-width: 820px; margin: 0 auto; }
 /* Stays at the top of the viewer while the item scrolls under it. */
 .zy-section__title { position: sticky; top: calc(-1 * var(--viewer-top, 0px)); z-index: 10; margin: calc(-1 * var(--viewer-top, 0px)) 0 4px; padding: var(--viewer-top, 0px) 0 8px; background: var(--bg); font-size: 1.5rem; }
+.zy-section__title--paged { display: flex; align-items: center; gap: 12px; }
+.zy-section__name { flex: 1; min-width: 0; }
+.pager { display: flex; align-items: center; gap: 6px; flex: none; font-size: 0.95rem; font-weight: normal; }
+.pager__count { min-width: 5.5em; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pager__btn { width: 30px; height: 30px; padding: 0; font-size: 1.2rem; line-height: 1; }
 .zy-section__summary { margin: 0 0 24px; color: var(--muted); font-size: 0.9rem; }
 
 .zy-text, .zy-rich { overflow-wrap: anywhere; }

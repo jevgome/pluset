@@ -6,6 +6,7 @@
 import type { Block, ChallengeBlock, ChallengeElement, Section } from '../core/model';
 import { sectionLabel, titleAddsToLabel } from '../core/model';
 import { challengeTextEl, h, inRows, richEl, typeset, type Child } from './dom';
+import { pagerEl } from './pager';
 import { setUpSlide } from './textLayer';
 import { practicePanel } from './practice';
 
@@ -145,17 +146,24 @@ export function summarize(section: Section) {
 
 export function renderSection(section: Section): HTMLElement {
   const s = summarize(section);
+  const title = titleAddsToLabel(sectionLabel(section), section.title) ? `${sectionLabel(section)} ${section.title}` : sectionLabel(section);
+  // A run of pages (slides, a PDF): a page counter with arrows beside the title instead of a summary line.
+  const pages = section.zyBook ? 0 : section.blocks.filter((b) => b.kind === 'container' && b.variant === 'Slide').length;
   const root = h(
     'article',
     { class: 'zy-section' },
-    h('h2', { class: 'zy-section__title' }, titleAddsToLabel(sectionLabel(section), section.title) ? `${sectionLabel(section)} ${section.title}` : sectionLabel(section)),
-    h(
-      'p',
-      { class: 'zy-section__summary' },
-      section.zyBook
-        ? `${s.participation} participation activities · ${s.challenge} challenge activities · ${s.figures} images` + (s.unsupported ? ` · ${s.unsupported} unsupported` : '')
-        : `${s.figures} image${s.figures === 1 ? '' : 's'}`,
-    ),
+    pages
+      ? h('h2', { class: 'zy-section__title zy-section__title--paged' }, h('span', { class: 'zy-section__name' }, title), pagerEl(pages))
+      : h('h2', { class: 'zy-section__title' }, title),
+    pages
+      ? null
+      : h(
+          'p',
+          { class: 'zy-section__summary' },
+          section.zyBook
+            ? `${s.participation} participation activities · ${s.challenge} challenge activities · ${s.figures} images` + (s.unsupported ? ` · ${s.unsupported} unsupported` : '')
+            : `${s.figures} image${s.figures === 1 ? '' : 's'}`,
+        ),
     ...section.blocks.map((b) => renderBlock(b, section)),
   );
   typeset(root);

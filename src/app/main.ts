@@ -17,6 +17,7 @@ import { mountAiSettings } from './aiSettingsPanel';
 import { mountCheatSheet, type CheatSheetPanel } from './cheatSheetPanel';
 import { deleteClass, removeSource } from './classes';
 import { openAddSource, openClassWizard, openEditSource } from './classWizard';
+import { startPager } from './pager';
 import { h, renderSection } from './render';
 import { runSession } from './session';
 import { runSummaries } from './summaryPanel';
@@ -431,6 +432,7 @@ async function openSection(m: UnitMeta) {
     openUnit = m.unit;
     viewer.replaceChildren(...parts);
     viewer.scrollTop = top;
+    startPager(parts[0]!, viewer);
     positionKey = key;
   } catch (e) {
     if (ticket !== opening) return;
