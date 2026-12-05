@@ -42,6 +42,12 @@ describe('ask content', () => {
     expect(text).not.toContain('scan.pdf');
   });
 
+  it('asks for an explanation when no question was typed', async () => {
+    const text = async (x: AskQuestion) => (await askContent(x, false)).map((p) => (p as { text: string }).text).join('\n');
+    expect(await text({ ...q, question: '', history: [] })).toContain("didn't type a question: explain what the selection shows");
+    expect(await text({ ...q, question: '  ', history: [], whole: true })).toContain('explain what this page is about');
+  });
+
   it('sends only text to a text-only model', async () => {
     const parts = await askContent(q, false);
     expect(parts.every((p) => p.type === 'text')).toBe(true);

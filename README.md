@@ -209,7 +209,9 @@ too. Turn off "Send figure images and PDFs" in AI settings to send only the file
 On zyBooks pages, HuskyCT pages and in the Pluset app (sections, summaries, cheat sheets, practice
 problems and their solutions), click the **Ask** button in the bottom-right corner, or press
 **Alt+Shift+Q**. Then either drag a box around anything you have a question about, or just start
-typing to ask about the whole page. A small window opens: finish your question and press Enter. The
+typing to ask about the whole page, or press Enter to have the whole page explained right away. A
+small window opens: finish your question and press Enter (Enter with no question asks for an
+explanation of what you selected). The
 answer comes from the model chosen in AI settings, and you can keep asking follow-ups. Drag the
 window by its title bar; the select icon in it starts a new selection.
 

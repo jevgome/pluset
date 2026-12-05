@@ -235,16 +235,17 @@ export function startAsk(opts: AskOptions = {}): void {
 
   /**
    * Lets the student drag a box; resolves with it (viewport coordinates), with what they typed
-   * if they started typing instead (a question about the whole page), or null if cancelled.
+   * if they started typing instead (a question about the whole page; `send` if they pressed
+   * Enter to ask about it with no question), or null if cancelled.
    */
-  function dragBox(): Promise<Box | { typed: string } | null> {
+  function dragBox(): Promise<Box | { typed: string; send?: boolean } | null> {
     return new Promise((resolve) => {
       const layer = el('div', 'layer');
-      const tip = el('div', 'tip', 'Drag a box around what you have a question about, or start typing to ask about the whole page · Esc to cancel');
+      const tip = el('div', 'tip', 'Drag a box around what you have a question about, or start typing to ask about the whole page · Enter to just explain the page · Esc to cancel');
       const box = el('div', 'box');
       let start: { x: number; y: number } | null = null;
       let current: Box | null = null;
-      const finish = (b: Box | { typed: string } | null) => {
+      const finish = (b: Box | { typed: string; send?: boolean } | null) => {
         layer.remove();
         tip.remove();
         window.removeEventListener('keydown', onKey, true);
@@ -252,10 +253,11 @@ export function startAsk(opts: AskOptions = {}): void {
       };
       const onKey = (e: KeyboardEvent) => {
         const typed = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !start;
-        if (e.key !== 'Escape' && !typed) return;
+        const enter = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !start;
+        if (e.key !== 'Escape' && !typed && !enter) return;
         e.preventDefault();
         e.stopPropagation();
-        finish(typed ? { typed: e.key } : null);
+        finish(enter ? { typed: '', send: true } : typed ? { typed: e.key } : null);
       };
       layer.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -310,7 +312,7 @@ export function startAsk(opts: AskOptions = {}): void {
       const picked = await dragBox();
       if (!picked) return;
       const whole = 'typed' in picked;
-      if (whole) typing = keepTyping(picked.typed);
+      if (whole && !picked.send) typing = keepTyping(picked.typed);
       await frames(); // let the selection layer disappear before the screenshot
       const box: Box = whole ? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight } : picked;
       const region = readRegion(box, IGNORE);
@@ -326,7 +328,7 @@ export function startAsk(opts: AskOptions = {}): void {
         send<CaptureResponse>(capture).catch((e): CaptureResponse => ({ ok: false, error: errorText(e) })),
         new Promise<CaptureResponse>((r) => setTimeout(() => r({ ok: false, error: 'the screenshot took too long' }), 5000)),
       ]);
-      openPopup(box, shot.ok ? shot.image : null, region, shot.ok ? null : shot.error, typing ? { typed: typing.stop(), files } : null);
+      openPopup(box, shot.ok ? shot.image : null, region, shot.ok ? null : shot.error, whole ? { typed: typing?.stop() ?? '', files, send: picked.send } : null);
     } finally {
       typing?.stop();
       launch.hidden = false;
@@ -339,7 +341,7 @@ export function startAsk(opts: AskOptions = {}): void {
     image: string | null,
     region: ReturnType<typeof readRegion>,
     shotError: string | null,
-    whole: { typed: string; files?: Promise<FilesResponse> } | null,
+    whole: { typed: string; files?: Promise<FilesResponse>; send?: boolean } | null,
   ) {
     const history: AskTurn[] = [];
     const close = el('button', 'icon', '×');
@@ -376,7 +378,7 @@ export function startAsk(opts: AskOptions = {}): void {
     });
     if (whole?.files) body.insertBefore(filesNote, thread);
     const input = el('textarea');
-    input.placeholder = 'What would you like explained?';
+    input.placeholder = 'What would you like explained? (or just press Enter)';
     const askBtn = el('button', 'btn', 'Ask');
     const hint = el('span', 'muted', 'Enter to ask · Shift+Enter for a new line');
     const foot = el('div', 'foot', input, el('div', 'actions', hint, askBtn));
@@ -421,12 +423,13 @@ export function startAsk(opts: AskOptions = {}): void {
     let busy = false;
     const ask = async () => {
       const question = input.value.trim();
-      if (!question || busy) return;
+      // An empty first question asks for an explanation of the selection (or page) as it is.
+      if (busy || (!question && history.length)) return;
       busy = true;
       askBtn.disabled = true;
       input.value = '';
       const answerEl = el('div', 'a muted thinking', 'Thinking');
-      thread.append(el('div', 'q', question), answerEl);
+      thread.append(el('div', question ? 'q' : 'q muted', question || 'Explain this'), answerEl);
       answerEl.scrollIntoView({ block: 'nearest' });
       if (filesReady && !pageFiles) {
         answerEl.textContent = 'Reading the attached files';
@@ -494,6 +497,7 @@ export function startAsk(opts: AskOptions = {}): void {
       input.setSelectionRange(input.value.length, input.value.length);
     }
     input.focus();
+    if (whole?.send) void ask();
   }
 
   chrome.runtime.onMessage.addListener((msg: AskMessage) => {
