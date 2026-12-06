@@ -81,9 +81,8 @@ export function dataPath(root, rel) {
   return join(root, ...parts);
 }
 
-/** Resolves symlinks and makes sure the result is still inside the data folder. */
-async function inside(root, path) {
-  const realRoot = await realpath(root);
+/** Resolves symlinks and makes sure the result is still inside the data folder (whose real path is `realRoot`). */
+async function inside(realRoot, path) {
   let real;
   try {
     real = await realpath(path);
@@ -108,11 +107,10 @@ async function inside(root, path) {
 /** File operations on <vault>/Pluset/. `vault` is the vault's local path. */
 export function vaultFiles(vault) {
   const root = join(vault, DATA_DIR);
-  const ready = mkdir(root, { recursive: true });
-  const at = async (rel) => {
-    await ready;
-    return inside(root, dataPath(root, rel));
-  };
+  // Resolved once: on a Windows drive seen from WSL (/mnt/c) every file system call is slow.
+  let realRoot = null;
+  const ready = () => (realRoot ??= mkdir(root, { recursive: true }).then(() => realpath(root)).catch((e) => ((realRoot = null), Promise.reject(e))));
+  const at = async (rel) => inside(await ready(), dataPath(root, rel));
 
   return {
     root,
@@ -157,20 +155,40 @@ export function vaultFiles(vault) {
         throw e;
       }
     },
-    /** Every .json file in a folder, parsed: [{ name, data }]. Files that don't parse are left out. */
+    /**
+     * Every .json file in a folder, parsed: [{ name, data }]. Files that don't parse are left out.
+     * The folder is checked once and its files read 16 at a time: one by one, a class's files take
+     * seconds to read from a Windows drive in WSL.
+     */
     async readJsonDir(rel) {
-      const out = [];
-      for (const e of await this.list(rel)) {
-        if (e.dir || !e.name.endsWith('.json')) continue;
-        const bytes = await this.read(rel ? `${rel}/${e.name}` : e.name);
-        if (!bytes) continue;
-        try {
-          out.push({ name: e.name, data: JSON.parse(bytes.toString('utf8')) });
-        } catch {
-          /* half-synced or hand-edited: skip it */
-        }
+      let dir;
+      let entries;
+      try {
+        dir = await at(rel);
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch (e) {
+        if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') return [];
+        throw e;
       }
-      return out;
+      // Plain files only (a symlink isn't one), so nothing read here leads outside the folder.
+      const names = entries
+        .filter((e) => e.isFile() && !e.name.startsWith('.') && e.name.endsWith('.json'))
+        .map((e) => e.name)
+        .sort();
+      const out = new Array(names.length).fill(null);
+      let next = 0;
+      const worker = async () => {
+        while (next < names.length) {
+          const i = next++;
+          try {
+            out[i] = { name: names[i], data: JSON.parse(await readFile(join(dir, names[i]), 'utf8')) };
+          } catch {
+            /* removed meanwhile, half-synced or hand-edited: skip it */
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: 16 }, worker));
+      return out.filter(Boolean);
     },
   };
 }
