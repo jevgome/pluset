@@ -81,31 +81,34 @@ export default class PlusetPlugin extends Plugin {
   }
 
   /**
-   * Keeps the Ask button just under the title of what's open in `viewer`, where the title sits with the
-   * page scrolled to the top, and fixed there on screen while the page scrolls. Placed again as items
-   * open and finish drawing, and when the tab changes size.
+   * Keeps the Ask button at the top right of `viewer`, just under the open item's title, fixed on screen
+   * while the page scrolls. Measured again only when another title appears or the tab changes size.
    */
   private watchTitle(viewer: Element | null) {
     if (viewer === this.titleViewer) return;
     this.titleWatch?.disconnect();
     this.titleWatch = null;
     this.titleViewer = viewer;
-    const place = () => {
+    let placed: Element | null = null;
+    const place = (again = false) => {
       const heading = viewer?.querySelector('h1, h2');
       const title = heading ? (heading.closest('header') ?? heading) : null;
-      if (!viewer || !title) return this.ask?.placeButton(null);
-      // Room under the title for the button, so it doesn't cover the page's first lines at the top.
-      if (!(title instanceof HTMLElement)) return this.ask?.placeButton(null);
-      title.style.marginBottom = '50px';
+      if (title === placed && !again) return;
+      placed = title;
+      if (!viewer || !(title instanceof HTMLElement)) return this.ask?.placeButton(null);
       const box = viewer.getBoundingClientRect();
-      const t = title.getBoundingClientRect();
-      const top = t.bottom + viewer.scrollTop + 8;
-      this.ask?.placeButton({ top: Math.min(top, box.bottom - 48), left: Math.max(t.left, box.left + 8) });
+      // A sticky title (an item's) stays at the top of the viewer: under it as it sits there. Any other
+      // title: under where it is with the page at the top.
+      const below = getComputedStyle(title).position === 'sticky'
+        ? box.top + viewer.clientTop + title.offsetHeight
+        : title.getBoundingClientRect().bottom + viewer.scrollTop;
+      const right = window.innerWidth - (box.left + viewer.clientLeft + viewer.clientWidth) + 18;
+      this.ask?.placeButton({ top: Math.min(below + 14, box.bottom - 48), right });
     };
-    this.placeTitle = place;
-    place();
+    this.placeTitle = () => place(true);
+    place(true);
     if (viewer) {
-      this.titleWatch = new MutationObserver(place);
+      this.titleWatch = new MutationObserver(() => place());
       this.titleWatch.observe(viewer, { childList: true, subtree: true });
     }
   }
