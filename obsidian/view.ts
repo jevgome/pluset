@@ -16,7 +16,11 @@ const UNAVAILABLE = 'Not in Obsidian yet: use the Pluset browser extension for t
 export class PlusetView extends ItemView {
   private shell: Shell | null = null;
 
-  constructor(leaf: WorkspaceLeaf) {
+  /** `opened` is told when this view opens or closes (the Ask button shows only with Pluset in front). */
+  constructor(
+    leaf: WorkspaceLeaf,
+    private readonly opened: () => void = () => {},
+  ) {
     super(leaf);
   }
 
@@ -42,11 +46,13 @@ export class PlusetView extends ItemView {
       prompt: (message, value) => askText(this.app, message, value),
       confirm: (message) => askYesNo(this.app, message),
     });
+    window.setTimeout(this.opened);
   }
 
   override async onClose() {
     this.shell?.dispose();
     this.shell = null;
+    window.setTimeout(this.opened);
   }
 
   /** Pluset's files changed (a sync, or another device). */

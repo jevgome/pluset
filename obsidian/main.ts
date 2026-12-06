@@ -31,7 +31,7 @@ export default class PlusetPlugin extends Plugin {
     const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
     usePyodideFiles((name) => this.app.vault.adapter.readBinary(`${dir}/pyodide/${name}`));
 
-    this.registerView(VIEW_TYPE, (leaf) => new PlusetView(leaf));
+    this.registerView(VIEW_TYPE, (leaf) => new PlusetView(leaf, () => this.showAsk()));
     this.addRibbonIcon('graduation-cap', 'Open Pluset', () => void this.openView());
     this.addCommand({ id: 'open', name: 'Open', callback: () => void this.openView() });
 
@@ -46,9 +46,9 @@ export default class PlusetPlugin extends Plugin {
     this.addCommand({ id: 'ask', name: 'Ask about part of the screen', callback: () => this.ask?.select() });
     this.app.workspace.onLayoutReady(() => {
       this.ask = startAskWith(obsidianAskBackend(this.app), { files: false });
-      const showAsk = () => this.ask?.showButton(this.app.workspace.getActiveViewOfType(PlusetView) !== null);
-      showAsk();
-      this.registerEvent(this.app.workspace.on('active-leaf-change', showAsk));
+      this.showAsk();
+      this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.showAsk()));
+      this.registerEvent(this.app.workspace.on('layout-change', () => this.showAsk()));
       this.registerEvent(this.app.vault.on('create', changed));
       this.registerEvent(this.app.vault.on('modify', changed));
       this.registerEvent(this.app.vault.on('delete', changed));
@@ -62,6 +62,15 @@ export default class PlusetPlugin extends Plugin {
     stopHelper();
     this.ask?.dispose();
     this.ask = null;
+  }
+
+  /**
+   * Shows the Ask button while a Pluset tab is in front. Checked again when a Pluset view opens:
+   * Obsidian creates a tab's view only when it's first shown, after the tab became active.
+   */
+  private showAsk() {
+    const view = this.app.workspace.getActiveViewOfType(PlusetView) ?? this.app.workspace.getMostRecentLeaf()?.view;
+    this.ask?.showButton(view instanceof PlusetView);
   }
 
   /** Settings for this device only, in Obsidian's per-device storage: never synced with the vault. */
