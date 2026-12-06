@@ -154,6 +154,36 @@ li:hover > .library__delete, .library__delete:focus-visible { opacity: 1; }
 button.library__delete:not(:disabled):hover { background: none; color: var(--error); filter: none; }
 @media (pointer: coarse) { .library__delete { opacity: 1; } }
 
+/* Icon buttons: just the icon, tinted on hover; what each does shows in a tooltip (icons.ts). */
+.panel__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.panel__head h2 { padding-top: 0; }
+.icon-row { display: flex; align-items: center; gap: 2px; }
+button.icon-btn {
+  display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: var(--muted); font-weight: 400;
+}
+.icon-btn .icon { width: 17px; height: 17px; }
+button.icon-btn:not(:disabled):hover { background: var(--hover); color: var(--text); filter: none; }
+button.icon-btn:not(:disabled):active { background: var(--active); }
+button.icon-btn:disabled { opacity: 0.4; }
+button.icon-btn--danger:not(:disabled):hover { background: color-mix(in srgb, var(--error) 12%, transparent); color: var(--error); }
+button.icon-btn--primary { width: 36px; background: var(--accent); color: var(--accent-text); }
+button.icon-btn--primary .icon { width: 15px; height: 15px; fill: currentColor; }
+button.icon-btn--primary:not(:disabled):hover { background: var(--accent); color: var(--accent-text); filter: brightness(1.08); }
+button.icon-btn.is-busy::before { content: none; }
+button.icon-btn.is-busy { color: var(--accent); }
+button.icon-btn.is-busy .icon { animation: btn-spin 1s linear infinite; }
+.tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tool-row__sep { width: 1px; height: 18px; margin: 0 4px; background: var(--border-strong); }
+
+.tooltip {
+  position: fixed; z-index: 1000; max-width: 240px; padding: 5px 9px; border-radius: 7px; pointer-events: none;
+  background: var(--text); color: var(--bg); font-size: 12px; font-weight: 500; line-height: 1.35;
+  box-shadow: var(--shadow); animation: tooltip-in 0.12s ease-out;
+}
+@keyframes tooltip-in { from { opacity: 0; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .tooltip { animation: none; } }
+
 .import { margin-top: 8px; }
 .link-button { color: var(--accent); cursor: pointer; font-size: 13px; text-decoration: underline; }
 
@@ -297,7 +327,7 @@ button.library__delete:not(:disabled):hover { background: none; color: var(--err
 @media (pointer: coarse) {
   .pluset-shell button:not(.link-button), .pluset-shell select { min-height: 40px; }
   .library__open { padding-top: 8px; padding-bottom: 8px; }
-  .library__delete { min-width: 40px; }
+  .library__delete, .pluset-shell button.icon-btn { min-width: 40px; }
   .pluset-shell input[type='checkbox'] { width: 20px; height: 20px; }
 }
 
@@ -338,7 +368,6 @@ button.zy-practice__level:not(:disabled):hover { background: var(--hover); filte
 .library__list li input[type='checkbox'], .library__book input { margin: 0 2px 0 4px; accent-color: var(--accent); }
 label.library__book { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .practice-start { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.practice-start > button, .gen-start button { justify-content: flex-start; text-align: left; }
 
 .zy-session { max-width: 820px; margin: 0 auto; }
 .zy-session__header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -366,8 +395,8 @@ details.panel > summary h2 { display: inline; }
 .ai-settings { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 label.check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
 label.check input { margin-top: 3px; accent-color: var(--accent); }
-.gen-start { display: flex; gap: 8px; }
-.gen-start button { flex: 1; }
+.gen-start { display: inline-flex; align-items: center; gap: 2px; }
+.gen-start select { width: auto; padding: 3px 4px; font-size: 12px; height: 28px; color: var(--muted); }
 
 .zy-card--ai { border-left-color: var(--animation); }
 .zy-card--ai .zy-card__kind { color: var(--animation); }
@@ -430,14 +459,13 @@ label.check input { margin-top: 3px; accent-color: var(--accent); }
 .class-row select { flex: 1; min-width: 0; }
 .class-row button { flex: none; }
 .class-row button.secondary { flex: 1; }
-.class-actions { display: flex; gap: 12px; }
 button.link-button { background: none; border: none; padding: 0; font-weight: 400; color: var(--accent); text-decoration: underline; font-size: 0.82rem; }
 button.link-button--danger { color: var(--error); }
 .sources { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .sources__item { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; background: var(--surface); box-shadow: var(--shadow-sm); }
 .sources__head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
-.sources__head strong { font-size: 0.9rem; }
-.sources__sync { padding: 3px 10px; font-size: 12px; }
+.sources__head strong { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sources__head .icon-row { margin-right: -4px; }
 .sources__summary { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sources__meta { display: flex; gap: 10px; align-items: baseline; font-size: 0.78rem; margin-top: 2px; }
 

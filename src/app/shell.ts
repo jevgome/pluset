@@ -13,6 +13,7 @@ import { markSynced, withSourceLock } from '../sources/syncLock';
 import type { SourceAdapter } from '../sources/types';
 import { deleteClass } from './classes';
 import { startPager } from './pager';
+import { fillIcons, iconButton, installTooltips, setTip } from './icons';
 import { h, renderSection, typesetBlock } from './render';
 import { runSession } from './session';
 
@@ -66,23 +67,29 @@ const LAYOUT = `
   <aside class="sidebar">
     <h1 class="brand">Pluset <span class="brand__sub">study tools</span></h1>
     <section class="panel">
-      <h2>Class</h2>
+      <div class="panel__head">
+        <h2>Class</h2>
+        <div class="icon-row">
+          <span class="icon-row" data-id="class-actions">
+            <button data-id="class-rename" type="button" data-icon="pencil" data-tip="Rename this class"></button>
+            <button data-id="class-delete" type="button" class="icon-btn--danger" data-icon="trash" data-tip="Delete this class"></button>
+          </span>
+          <button data-id="class-new" type="button" data-icon="plus" data-tip="New class"></button>
+        </div>
+      </div>
       <div class="class-row">
         <select data-id="class-select" aria-label="Class"></select>
-        <button data-id="class-new" type="button" class="secondary">New class</button>
-      </div>
-      <div class="class-actions" data-id="class-actions">
-        <button data-id="class-rename" type="button" class="link-button">Rename</button>
-        <button data-id="class-delete" type="button" class="link-button link-button--danger">Delete class</button>
       </div>
     </section>
     <section class="panel" data-id="sources-panel">
-      <h2>Sources</h2>
-      <ul data-id="sources" class="sources"></ul>
-      <div class="class-row">
-        <button data-id="add-source" type="button" class="secondary">Add source</button>
-        <button data-id="add-files" type="button" class="secondary">Add files</button>
+      <div class="panel__head">
+        <h2>Sources</h2>
+        <div class="icon-row">
+          <button data-id="add-files" type="button" data-icon="upload" data-tip="Add files"></button>
+          <button data-id="add-source" type="button" data-icon="link" data-tip="Add a source"></button>
+        </div>
       </div>
+      <ul data-id="sources" class="sources"></ul>
       <ol data-id="sync-log" class="log" aria-live="polite"></ol>
     </section>
     <section class="panel panel--grow" data-id="library-panel">
@@ -99,17 +106,20 @@ const LAYOUT = `
           </select>
         </label>
         <label class="check ai-only"><input data-id="include-ai" type="checkbox" checked /><span>Include AI-generated problems</span></label>
-        <button data-id="start-practice" type="button" disabled>Practice selected</button>
-        <div class="gen-start ai-only">
-          <select data-id="gen-count" aria-label="Number of AI problems to generate">
-            <option value="3">3</option>
-            <option value="5" selected>5</option>
-            <option value="8">8</option>
-          </select>
-          <button data-id="generate-ai" type="button" class="secondary" disabled>Generate AI problems</button>
+        <div class="tool-row">
+          <button data-id="start-practice" type="button" class="icon-btn--primary" data-icon="play" data-tip="Practice the ticked items" disabled></button>
+          <span class="tool-row__sep ai-only"></span>
+          <span class="gen-start ai-only">
+            <button data-id="generate-ai" type="button" data-icon="sparkles" data-tip="Generate AI problems for the ticked items" disabled></button>
+            <select data-id="gen-count" aria-label="Number of AI problems to generate" data-tip="How many AI problems to generate">
+              <option value="3">3</option>
+              <option value="5" selected>5</option>
+              <option value="8">8</option>
+            </select>
+          </span>
+          <button data-id="summarize" type="button" class="ai-only" data-icon="summary" data-tip="Summarize the ticked items" disabled></button>
+          <button data-id="cheat-sheet" type="button" class="ai-only" data-icon="sheet" data-tip="Make a cheat sheet"></button>
         </div>
-        <button data-id="summarize" type="button" class="secondary ai-only" disabled>Summarize selected</button>
-        <button data-id="cheat-sheet" type="button" class="secondary ai-only">Make a cheat sheet</button>
       </div>
     </section>
     <details class="panel">
@@ -132,6 +142,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   root.innerHTML = LAYOUT; // fixed markup, no data in it
+  fillIcons(root);
   const $ = <T extends HTMLElement>(id: string) => {
     const el = root.querySelector<T>(`[data-id="${id}"]`);
     if (!el) throw new Error(`Missing ${id}`);
@@ -156,6 +167,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   const viewer = $('viewer');
   // Classes go on the shell's own element: in Obsidian, `root` carries the class every style is scoped to.
   const shellEl = root.querySelector<HTMLElement>('.pluset-shell')!;
+  installTooltips(root, shellEl, listeners.signal);
 
   /* ---------- Narrow screens: the sidebar as a drawer ---------- */
 
@@ -193,7 +205,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   /** Marks a control as not available here, with the reason on hover. */
   const unavailable = (el: HTMLButtonElement | HTMLSelectElement | HTMLInputElement) => {
     el.disabled = true;
-    el.title = opts.unavailable;
+    if (el.dataset.tip) el.dataset.tip = `${el.dataset.tip}: ${opts.unavailable}`;
+    else el.title = opts.unavailable;
     el.closest('label')?.setAttribute('title', opts.unavailable);
   };
   if (!src) [classNewBtn, addSourceBtn, addFilesBtn].forEach(unavailable);
@@ -348,14 +361,14 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     for (const s of space.sources) {
       const adapter = src?.adapterFor(s.kind);
       const auto = adapter ? adapter.status === 'auto' : false;
-      const sync = h('button', { type: 'button', class: 'secondary sources__sync' }, !adapter || auto ? 'Sync' : 'Add files') as HTMLButtonElement;
-      const edit = h('button', { type: 'button', class: 'link-button' }, 'Settings') as HTMLButtonElement;
-      const remove = h('button', { type: 'button', class: 'link-button link-button--danger' }, 'Remove') as HTMLButtonElement;
+      const sync = !adapter || auto ? iconButton('refresh', `Sync ${s.name}`, 'sources__sync') : iconButton('upload', `Add files to ${s.name}`);
+      const edit = iconButton('settings', `${s.name} settings`);
+      const remove = iconButton('x', `Remove ${s.name}`, 'icon-btn--danger');
       if (src && adapter) {
         sync.addEventListener('click', () => (auto ? void syncSource(s.id) : src.openAddFiles(viewerPanel(), space!, () => void refreshClasses().then(refreshLibrary))));
         if (adapter.syncsElsewhere) {
           sync.disabled = true;
-          sync.title = adapter.syncsElsewhere;
+          setTip(sync, adapter.syncsElsewhere);
         } else if (auto) syncButtons.set(s.id, sync);
         edit.addEventListener('click', () => editSource(s));
         remove.addEventListener('click', async () => {
@@ -371,9 +384,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
         h(
           'li',
           { class: 'sources__item' },
-          h('div', { class: 'sources__head' }, h('strong', {}, s.name), sync),
+          h('div', { class: 'sources__head' }, h('strong', {}, s.name), h('span', { class: 'icon-row' }, sync, edit, remove)),
           adapter ? h('div', { class: 'sources__summary' }, adapter.summary(s.config as never)) : null,
-          h('div', { class: 'sources__meta' }, when ? h('span', { class: 'zy-muted' }, when) : '', edit, remove),
+          when ? h('div', { class: 'sources__meta' }, h('span', { class: 'zy-muted' }, when)) : null,
         ),
       );
     }
@@ -399,8 +412,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     for (const [id, button] of syncButtons) {
       const busy = syncing?.sourceId === id;
       button.classList.toggle('is-busy', busy);
-      button.textContent = busy ? 'Syncing…' : 'Sync';
-      button.title = !busy ? '' : syncing!.shown ? 'Syncing now. Click to hide its progress.' : 'Syncing now. Click to see its progress.';
+      const name = space?.sources.find((s) => s.id === id)?.name ?? '';
+      setTip(button, !busy ? `Sync ${name}` : syncing!.shown ? 'Syncing now. Click to hide its progress.' : 'Syncing now. Click to see its progress.');
     }
   }
 
@@ -548,7 +561,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
         open.addEventListener('pointerenter', () => (dwell = setTimeout(() => prefetch(m), 120)));
         open.addEventListener('pointerleave', () => clearTimeout(dwell));
         open.addEventListener('pointerdown', () => prefetch(m));
-        const del = h('button', { type: 'button', class: 'library__delete', 'aria-label': `Delete ${m.unit}`, title: 'Delete' }, '×');
+        const del = iconButton('x', `Delete ${m.unit}`, 'library__delete icon-btn--danger');
         del.addEventListener('click', async () => {
           if (!(await opts.confirm(`Delete “${m.unit}” from ${space.name}?`))) return;
           await deleteUnit(m.space, m.unit);
@@ -732,12 +745,12 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   function updateButtons() {
     const n = selected.size;
     startPracticeBtn.disabled = n === 0;
-    startPracticeBtn.textContent = n ? `Practice ${plural(n, 'item')}` : 'Practice selected';
+    setTip(startPracticeBtn, n ? `Practice ${plural(n, 'item')}` : 'Practice the ticked items (tick some first)');
     if (!ai) return;
     generateAiBtn.disabled = n === 0;
     summarizeBtn.disabled = n === 0;
-    generateAiBtn.textContent = n ? `Generate AI problems for ${n}` : 'Generate AI problems';
-    summarizeBtn.textContent = n ? `Summarize ${plural(n, 'item')}` : 'Summarize selected';
+    setTip(generateAiBtn, n ? `Generate AI problems for ${plural(n, 'item')}` : 'Generate AI problems for the ticked items (tick some first)');
+    setTip(summarizeBtn, n ? `Summarize ${plural(n, 'item')}` : 'Summarize the ticked items (tick some first)');
     if (cheatSheet?.el.isConnected) cheatSheet.panel.refreshSections();
   }
 
