@@ -9,7 +9,7 @@ export function ensureOffscreen(): Promise<void> {
     await chrome.offscreen.createDocument({
       url: 'offscreen.html',
       reasons: [chrome.offscreen.Reason.WORKERS],
-      justification: 'Runs the book’s Python code for challenge activities, and reads PDFs attached to course pages, in workers.',
+      justification: 'Runs the book’s Python code for challenge activities, reads PDFs attached to course pages, and imports new course slides, in workers.',
     });
   })().catch((e: unknown) => {
     opening = null;

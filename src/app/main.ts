@@ -13,13 +13,14 @@ import { openAddFiles } from './addFilesPanel';
 import { aiFeature } from './aiFeature';
 import { removeSource } from './classes';
 import { sourceWizards } from './classWizard';
+import type { SyncedNotice } from '../offscreen/sync';
 import { mountShell } from './shell';
 import { ensureVault } from './vaultSetup';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing #app');
 
-mountShell(root, {
+const shell = mountShell(root, {
   sources: {
     adapterFor,
     ...sourceWizards(choosableAdapters),
@@ -38,6 +39,12 @@ mountShell(root, {
     }
     await ensureVault(viewer);
   },
+});
+
+// A background sync (new HuskyCT slides) changed a class: show it.
+chrome.runtime.onMessage.addListener((msg: SyncedNotice) => {
+  if (msg?.type === 'pluset:synced') void shell.refresh();
+  return false;
 });
 
 startAsk({ tabId: async () => (await chrome.tabs.getCurrent())?.id });

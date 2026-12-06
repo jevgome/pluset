@@ -23,6 +23,8 @@ export interface SyncResult {
   message?: string;
   /** The source's settings are missing something it needs: Pluset opens them for the student. */
   needsSetup?: boolean;
+  /** The site needs the student to log in again (the background sync shows a badge for it). */
+  needsLogin?: boolean;
 }
 
 export interface SourceAdapter<C = Record<string, unknown>> {

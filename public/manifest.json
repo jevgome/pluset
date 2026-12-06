@@ -25,7 +25,8 @@
     "scripting",
     "offscreen",
     "activeTab",
-    "nativeMessaging"
+    "nativeMessaging",
+    "alarms"
   ],
   "host_permissions": [
     "https://learn.zybooks.com/*",

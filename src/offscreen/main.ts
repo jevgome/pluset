@@ -1,6 +1,10 @@
 // Offscreen document for the service worker, which can't start workers itself: hosts the
-// Python worker ("recreate this level from the page") and reads files linked from course
-// pages with pdf.js (Ask about the whole page).
+// Python worker ("recreate this level from the page"), reads files linked from course
+// pages with pdf.js (Ask about the whole page), and runs the hourly HuskyCT sync.
+
+// Storage first: the HuskyCT sync keeps what it brings in the vault through it.
+import '../core/extensionStore';
+import { registerOffscreenSync } from './sync';
 
 import type { PageFileLink } from '../ask/messages';
 import { matchLevel } from '../engine/client';
@@ -38,3 +42,5 @@ chrome.runtime.onMessage.addListener((msg: OffscreenMatchRequest, _sender, sendR
   })();
   return true;
 });
+
+registerOffscreenSync();

@@ -9,6 +9,7 @@ import type { SessionOrder } from '../core/progress';
 import { getCurrentSpaceId, getSpace, listSpaces, setCurrentSpaceId, updateSpace, type SourceConfig, type Space } from '../core/spaces';
 import { deleteUnit, listUnits, loadUnit, type UnitMeta } from '../core/storage';
 import type { StoredAiProblem } from '../ai/store';
+import { markSynced, withSourceLock } from '../sources/syncLock';
 import type { SourceAdapter } from '../sources/types';
 import { deleteClass } from './classes';
 import { startPager } from './pager';
@@ -407,7 +408,12 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     }
     const controller = new AbortController();
     try {
-      const res = await adapter.sync({ space, source: s as never, onProgress: say, signal: controller.signal });
+      const locked = await withSourceLock(s.id, () => adapter.sync!({ space: space!, source: s as never, onProgress: say, signal: controller.signal }));
+      if (!locked.ran) {
+        if (!quiet) log(`${s.name} is already syncing (in the background, or in another window). Its changes show up once it’s done.`);
+        return;
+      }
+      const res = locked.value;
       const changed = res.added + res.updated + (res.removed ?? 0);
       // Started on its own and never looked at: a word only if something changed or failed.
       const unseen = run.quiet && !run.shown;
@@ -424,7 +430,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       if (changed || res.unchanged) {
         const parts = [res.added && `${res.added} new`, res.updated && `${res.updated} updated`, res.removed && `${res.removed} removed`, res.unchanged && `${res.unchanged} unchanged`].filter(Boolean);
         log(res.unchanged === undefined ? `Done: ${plural(res.added + res.updated, 'item')} synced.` : `Done: ${parts.join(', ')}.`, 'ok');
-        await updateSpace(space.id, (x) => ({ ...x, sources: x.sources.map((y) => (y.id === s.id ? { ...y, lastSync: new Date().toISOString() } : y)) }));
+        await markSynced(space!.id, s.id);
       }
     } catch (e) {
       log(`✗ ${errorMessage(e)}`, 'error');

@@ -88,7 +88,7 @@ export const huskyctAdapter: SourceAdapter<HuskyConfig> = {
     try {
       return await syncCourse(space.id, source.id, source.config, onProgress, signal);
     } catch (e) {
-      if (e instanceof HuskyAuthError) return { added: 0, updated: 0, failed: [], message: e.message };
+      if (e instanceof HuskyAuthError) return { added: 0, updated: 0, failed: [], message: e.message, needsLogin: true };
       throw e;
     }
   },

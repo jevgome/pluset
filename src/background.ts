@@ -3,6 +3,7 @@ import './core/extensionStore';
 import { registerHelperLink } from './ai/helperLink';
 import { registerAskService } from './ask/service';
 import { registerExplainService } from './explain/service';
+import { registerBackgroundSync } from './sources/backgroundSync';
 
 // Clicking the toolbar icon opens the app in a new tab.
 chrome.action.onClicked.addListener(() => {
@@ -17,3 +18,6 @@ registerAskService();
 
 // The Pluset helper (Claude Code, LibreOffice), which Chrome starts on request (src/ai/helperLink.ts).
 registerHelperLink();
+
+// New HuskyCT slides, about every hour while Chrome is open (zyBooks syncs only by hand).
+registerBackgroundSync();
