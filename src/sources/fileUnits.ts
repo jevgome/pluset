@@ -5,6 +5,7 @@
 
 import { decodeXml, docxXmlToText } from '../ai/studyGuide';
 import { putAsset } from '../core/assets';
+import { pdfjs } from '../core/pdfjs';
 import { isPlaceholderTitle, type Block, type ImageRef, type Section } from '../core/model';
 import { readZip } from '../core/zip';
 import { markdownImageRefs, markdownTitle, markdownToHtml } from './markdown';
@@ -182,9 +183,7 @@ type PdfDoc = import('pdfjs-dist').PDFDocumentProxy;
 
 /** Opens a PDF for `fn`, and closes it after. */
 async function withPdf<T>(data: ArrayBuffer, fn: (doc: PdfDoc) => Promise<T>): Promise<T> {
-  const pdfjs = await import('pdfjs-dist');
-  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  const task = pdfjs.getDocument({ data: new Uint8Array(data) });
+  const task = (await pdfjs()).getDocument({ data: new Uint8Array(data) });
   try {
     return await fn(await task.promise);
   } finally {

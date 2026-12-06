@@ -2,8 +2,7 @@
 // PDF with LibreOffice, and each page becomes an image of the slide. Without the helper (or
 // LibreOffice), slides are imported as text and pictures instead.
 
-import { helperAccess } from '../ai/helperLink';
-import { loadSettings } from '../ai/settings';
+import { converterAccess } from './converterAccess';
 import type { FileUnit } from './fileUnits';
 
 export interface SlideConverter {
@@ -21,8 +20,9 @@ let checked: { at: number; converter: Promise<SlideConverter | null> } | null = 
 
 async function find(): Promise<SlideConverter | null> {
   try {
-    const s = await loadSettings();
-    const { url, token } = await helperAccess({ helperUrl: s.helperUrl, token: s.apiKeys['claude-code'] });
+    const access = await converterAccess();
+    if (!access) return null;
+    const { url, token } = access;
     const res = await fetch(`${url}/health`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) });
     const body = (await res.json().catch(() => ({}))) as { convert?: boolean; fonts?: boolean | number };
     return res.ok && body.convert ? { url, token, fonts: Number(body.fonts ?? 0) } : null;

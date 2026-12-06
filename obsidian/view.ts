@@ -1,9 +1,12 @@
 // The Pluset view in Obsidian: the same main screen as the extension's app (src/app/shell.ts),
-// reading Pluset's folder in this vault. What only the extension can do yet is shown disabled.
+// reading Pluset's folder in this vault, with the sources Obsidian can sync (notes in the vault).
+// What only the extension can do yet is shown disabled.
 
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import { mountShell, type Shell } from '../src/app/shell';
 import { askText, askYesNo } from './dialogs';
+import { obsidianSources } from './sources';
+import { DATA_DIR } from './vaultStore';
 
 export const VIEW_TYPE = 'pluset-view';
 
@@ -32,6 +35,7 @@ export class PlusetView extends ItemView {
     this.contentEl.empty();
     this.contentEl.addClass('pluset-view');
     this.shell = mountShell(this.contentEl, {
+      sources: obsidianSources(this.app, DATA_DIR),
       unavailable: UNAVAILABLE,
       prompt: (message, value) => askText(this.app, message, value),
       confirm: (message) => askYesNo(this.app, message),
@@ -46,5 +50,10 @@ export class PlusetView extends ItemView {
   /** Pluset's files changed (a sync, or another device). */
   async refresh(): Promise<void> {
     await this.shell?.refresh();
+  }
+
+  /** Notes in the vault changed: bring the class's notes up to date. */
+  async notesChanged(): Promise<void> {
+    await this.shell?.syncQuietly();
   }
 }

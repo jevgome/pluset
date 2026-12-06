@@ -10,14 +10,14 @@ import { aiEnabled, watchAiEnabled } from '../ai/enabled';
 import { listAiProblems } from '../ai/store';
 import { startAsk } from '../ask/overlay';
 import { ensureMigrated } from '../core/migrate';
-import { adapterFor } from '../sources';
+import { adapterFor, choosableAdapters } from '../sources';
 import { openAddFiles } from './addFilesPanel';
 import { runGeneration } from './aiGenerate';
 import { aiSectionPanel } from './aiSectionPanel';
 import { mountAiSettings } from './aiSettingsPanel';
 import { mountCheatSheet } from './cheatSheetPanel';
 import { removeSource } from './classes';
-import { openAddSource, openClassWizard, openEditSource } from './classWizard';
+import { sourceWizards } from './classWizard';
 import { mountShell } from './shell';
 import { runSummaries } from './summaryPanel';
 import { ensureVault } from './vaultSetup';
@@ -28,9 +28,7 @@ if (!root) throw new Error('Missing #app');
 mountShell(root, {
   sources: {
     adapterFor,
-    openClassWizard,
-    openAddSource,
-    openEditSource,
+    ...sourceWizards(choosableAdapters),
     openAddFiles,
     removeSource: (space, id) => removeSource(space, id, (src) => adapterFor(src.kind).forget?.(src.config as never)),
   },

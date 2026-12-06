@@ -36,6 +36,11 @@ export interface SourceAdapter<C = Record<string, unknown>> {
    * settings are saved; use Add files meanwhile). 'manual': content comes from Add files.
    */
   status: 'auto' | 'planned' | 'manual';
+  /**
+   * Set where this source can't sync (zyBooks and HuskyCT need the browser's logins, so they
+   * can't sync in Obsidian): why, shown on its disabled Sync button.
+   */
+  syncsElsewhere?: string;
   /** Offered when creating a class / adding a source (the internal "files" source isn't). */
   choosable: boolean;
   defaults(): C;

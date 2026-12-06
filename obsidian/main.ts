@@ -15,6 +15,7 @@ import { PlusetView, VIEW_TYPE } from './view';
 
 export default class PlusetPlugin extends Plugin {
   private refreshSoon: number | null = null;
+  private notesSoon: number | null = null;
 
   override async onload() {
     useDataStore(adapterStore(this.app.vault.adapter));
@@ -28,8 +29,10 @@ export default class PlusetPlugin extends Plugin {
     this.addCommand({ id: 'open', name: 'Open', callback: () => void this.openView() });
 
     // Pluset's files change when the extension syncs a source, or a sync tool brings another device's changes.
+    // Other files are notes: a class whose notes are in the vault picks up the change.
     const changed = (file: TAbstractFile) => {
       if (file.path === DATA_DIR || file.path.startsWith(`${DATA_DIR}/`)) this.refreshViewsSoon();
+      else if (!file.path.startsWith(`${this.app.vault.configDir}/`)) this.syncNotesSoon();
     };
     this.app.workspace.onLayoutReady(() => {
       this.registerEvent(this.app.vault.on('create', changed));
@@ -41,6 +44,7 @@ export default class PlusetPlugin extends Plugin {
 
   override onunload() {
     if (this.refreshSoon !== null) window.clearTimeout(this.refreshSoon);
+    if (this.notesSoon !== null) window.clearTimeout(this.notesSoon);
   }
 
   /** Settings for this device only, in Obsidian's per-device storage: never synced with the vault. */
@@ -69,5 +73,16 @@ export default class PlusetPlugin extends Plugin {
         if (leaf.view instanceof PlusetView) void leaf.view.refresh();
       }
     }, 500);
+  }
+
+  /** Obsidian saves a note every few seconds while typing: sync once the typing stops. */
+  private syncNotesSoon() {
+    if (this.notesSoon !== null) window.clearTimeout(this.notesSoon);
+    this.notesSoon = window.setTimeout(() => {
+      this.notesSoon = null;
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+        if (leaf.view instanceof PlusetView) void leaf.view.notesChanged();
+      }
+    }, 5000);
   }
 }

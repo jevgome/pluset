@@ -3,7 +3,6 @@
 // chosen kind's setup form. Nothing is assumed about where a class's notes live.
 
 import { newId, saveSpace, updateSpace, type SourceConfig, type Space } from '../core/spaces';
-import { choosableAdapters } from '../sources';
 import type { SourceAdapter } from '../sources/types';
 import { h } from './dom';
 
@@ -14,7 +13,7 @@ const STATUS_NOTE: Record<SourceAdapter['status'], string> = {
 };
 
 /** Choice cards + a setup form for each chosen kind. Returns the element and a getter for the configured sources. */
-function sourceChooser(): { el: HTMLElement; chosen: () => SourceConfig[] } {
+function sourceChooser(choosableAdapters: () => SourceAdapter[]): { el: HTMLElement; chosen: () => SourceConfig[] } {
   const configs = new Map<string, Record<string, unknown>>();
   const forms = h('div', { class: 'wiz-forms' });
   const cards = h('div', { class: 'wiz-cards', role: 'group', 'aria-label': 'Where the notes are stored' });
@@ -61,10 +60,22 @@ function sourceChooser(): { el: HTMLElement; chosen: () => SourceConfig[] } {
   };
 }
 
+/**
+ * The class and source forms, offering `choosable` source kinds (the extension and the Obsidian
+ * plugin each have their own).
+ */
+export function sourceWizards(choosable: () => SourceAdapter[]) {
+  return {
+    openClassWizard: (panel: HTMLElement, onCreated: (space: Space) => void, onCancel?: () => void) => openClassWizard(choosable, panel, onCreated, onCancel),
+    openAddSource: (panel: HTMLElement, space: Space, onSaved: (space: Space) => void, onCancel: () => void) => openAddSource(choosable, panel, space, onSaved, onCancel),
+    openEditSource,
+  };
+}
+
 /** The "New class" form in `panel`. Calls onCreated with the saved class. */
-export function openClassWizard(panel: HTMLElement, onCreated: (space: Space) => void, onCancel?: () => void): void {
+function openClassWizard(choosable: () => SourceAdapter[], panel: HTMLElement, onCreated: (space: Space) => void, onCancel?: () => void): void {
   const name = h('input', { type: 'text', placeholder: 'e.g. ME 2250 Fluid Mechanics', autocomplete: 'off' }) as HTMLInputElement;
-  const chooser = sourceChooser();
+  const chooser = sourceChooser(choosable);
   const status = h('p', { class: 'status', role: 'status' });
   const create = h('button', { type: 'button' }, 'Create class') as HTMLButtonElement;
   const cancel = onCancel ? (h('button', { type: 'button', class: 'secondary' }, 'Cancel') as HTMLButtonElement) : null;
@@ -104,8 +115,8 @@ export function openClassWizard(panel: HTMLElement, onCreated: (space: Space) =>
 }
 
 /** "Add source" for an existing class. */
-export function openAddSource(panel: HTMLElement, space: Space, onSaved: (space: Space) => void, onCancel: () => void): void {
-  const chooser = sourceChooser();
+function openAddSource(choosable: () => SourceAdapter[], panel: HTMLElement, space: Space, onSaved: (space: Space) => void, onCancel: () => void): void {
+  const chooser = sourceChooser(choosable);
   const status = h('p', { class: 'status', role: 'status' });
   const save = h('button', { type: 'button' }, 'Add') as HTMLButtonElement;
   const cancel = h('button', { type: 'button', class: 'secondary' }, 'Cancel') as HTMLButtonElement;
@@ -134,7 +145,7 @@ export function openAddSource(panel: HTMLElement, space: Space, onSaved: (space:
 }
 
 /** Edit one source's settings. */
-export function openEditSource(panel: HTMLElement, space: Space, source: SourceConfig, adapter: SourceAdapter, onSaved: (space: Space) => void, onCancel: () => void): void {
+function openEditSource(panel: HTMLElement, space: Space, source: SourceConfig, adapter: SourceAdapter, onSaved: (space: Space) => void, onCancel: () => void): void {
   let config = { ...source.config };
   const save = h('button', { type: 'button' }, 'Save') as HTMLButtonElement;
   const cancel = h('button', { type: 'button', class: 'secondary' }, 'Cancel') as HTMLButtonElement;

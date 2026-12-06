@@ -1,0 +1,65 @@
+// The kinds of sources in Obsidian. Notes in the vault sync here; zyBooks and HuskyCT need the
+// browser's logins, so they sync in the Pluset browser extension and what they bring in shows up
+// here. Their settings are made there too: here they show what's set.
+
+import type { App } from 'obsidian';
+import { openAddFiles } from '../src/app/addFilesPanel';
+import { removeSource } from '../src/app/classes';
+import { sourceWizards } from '../src/app/classWizard';
+import { h } from '../src/app/dom';
+import type { SourcesFeature } from '../src/app/shell';
+import { customAdapter, filesAdapter, onenoteAdapter } from '../src/sources/simple';
+import type { SourceAdapter } from '../src/sources/types';
+import { vaultFolderAdapter } from './vaultFolder';
+
+type Config = Record<string, string | undefined>;
+
+/** A source that syncs in the browser extension. */
+function inExtension(kind: string, label: string, login: string, description: string, defaults: () => Config, summary: (c: Config) => string): SourceAdapter<Config> {
+  return {
+    kind,
+    label,
+    description: `${description} Syncs in the Pluset browser extension.`,
+    status: 'auto',
+    choosable: true,
+    syncsElsewhere: `Sync ${label} in the Pluset browser extension (it has your ${login} login). What it brings in shows up here.`,
+    defaults,
+    summary,
+    form: () =>
+      h(
+        'p',
+        { class: 'hint' },
+        `${label} syncs in the Pluset browser extension, which has your ${login} login. Set it up there, in this source’s Settings; what it brings in shows up here.`,
+      ),
+  };
+}
+
+const zybooks = inExtension(
+  'zybooks',
+  'zyBooks',
+  'zyBooks',
+  'An interactive zyBooks textbook.',
+  () => ({ book: '', spec: '' }),
+  (c) => [c.book || 'no book code yet', c.spec && `sections ${c.spec}`].filter(Boolean).join(' · '),
+);
+
+const huskyct = inExtension(
+  'huskyct',
+  'HuskyCT slides',
+  'HuskyCT',
+  'Lecture slides and other files posted in a HuskyCT course.',
+  () => ({ courseUrl: '', host: '', courseId: '', courseName: '' }),
+  (c) => c.courseName || c.courseId || (c.courseUrl ? 'check the course link in the extension' : 'no course chosen yet'),
+);
+
+export function obsidianSources(app: App, dataDir: string): SourcesFeature {
+  const adapters = [zybooks, onenoteAdapter, vaultFolderAdapter(app, dataDir), huskyct, customAdapter, filesAdapter] as SourceAdapter[];
+  const unknown = { ...customAdapter, kind: 'unknown', label: 'Unknown source', choosable: false } as SourceAdapter;
+  const adapterFor = (kind: string) => adapters.find((a) => a.kind === kind) ?? { ...unknown, kind };
+  return {
+    adapterFor,
+    ...sourceWizards(() => adapters.filter((a) => a.choosable)),
+    openAddFiles,
+    removeSource: (space, id) => removeSource(space, id, (src) => adapterFor(src.kind).forget?.(src.config as never)),
+  };
+}

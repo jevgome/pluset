@@ -50,6 +50,8 @@ export interface ShellOptions {
 export interface Shell {
   /** Re-reads classes and the library (Pluset's files changed elsewhere). */
   refresh(): Promise<void>;
+  /** Syncs the class's sources that can sync without asking (its notes changed). */
+  syncQuietly(): Promise<void>;
   dispose(): void;
 }
 
@@ -242,7 +244,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     lastQuiet = Date.now();
     for (const s of space.sources) {
       const adapter = src.adapterFor(s.kind);
-      if (s.lastSync && adapter.canSyncQuietly && (await adapter.canSyncQuietly(s.config as never))) await syncSource(s.id, true);
+      if (s.lastSync && !adapter.syncsElsewhere && adapter.canSyncQuietly && (await adapter.canSyncQuietly(s.config as never))) await syncSource(s.id, true);
     }
   }
   // Coming back (e.g. after editing notes) checks again.
@@ -264,7 +266,11 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     if (!src) return;
     const auto = s.sources.filter((x) => src.adapterFor(x.kind).status === 'auto');
     const manual = s.sources.filter((x) => src.adapterFor(x.kind).status !== 'auto');
-    for (const x of auto) await syncSource(x.id);
+    for (const x of auto) {
+      const elsewhere = src.adapterFor(x.kind).syncsElsewhere;
+      if (elsewhere) log(`${x.name}: ${elsewhere}`);
+      else await syncSource(x.id);
+    }
     if (manual.length) {
       src.openAddFiles(viewerPanel(), s, () => void refreshClasses().then(refreshLibrary));
       log(`${manual.map((m) => m.name).join(', ')}: add the notes with “Add files” for now.`);
@@ -313,7 +319,10 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       const remove = h('button', { type: 'button', class: 'link-button link-button--danger' }, 'Remove') as HTMLButtonElement;
       if (src && adapter) {
         sync.addEventListener('click', () => (auto ? void syncSource(s.id) : src.openAddFiles(viewerPanel(), space!, () => void refreshClasses().then(refreshLibrary))));
-        if (auto) syncButtons.set(s.id, sync);
+        if (adapter.syncsElsewhere) {
+          sync.disabled = true;
+          sync.title = adapter.syncsElsewhere;
+        } else if (auto) syncButtons.set(s.id, sync);
         edit.addEventListener('click', () => editSource(s));
         remove.addEventListener('click', async () => {
           const n = (await listUnits(space!.id)).filter((u) => u.source === s.id).length;
@@ -341,7 +350,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   function editSource(s: SourceConfig) {
     if (!space || !src) return;
     const adapter = src.adapterFor(s.kind);
-    src.openEditSource(viewerPanel(), space, s, adapter, () => void refreshClasses().then(() => (showEmpty(), adapter.status === 'auto' ? syncSource(s.id) : undefined)), showEmpty);
+    src.openEditSource(viewerPanel(), space, s, adapter, () => void refreshClasses().then(() => (showEmpty(), adapter.status === 'auto' && !adapter.syncsElsewhere ? syncSource(s.id) : undefined)), showEmpty);
   }
 
   /**
@@ -786,6 +795,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       await refreshLibrary();
       if (space?.id !== before) await showLastOpen();
     },
+    syncQuietly,
     dispose() {
       listeners.abort();
       mathObserver?.disconnect();

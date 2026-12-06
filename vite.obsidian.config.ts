@@ -8,16 +8,24 @@ import { defineConfig, type Plugin } from 'vite';
 const root = fileURLToPath(new URL('.', import.meta.url));
 
 /**
- * Python's worker starts differently in Obsidian (obsidian/engineWorker.ts): its code goes inside
- * main.js, and Pyodide's files come from the plugin's folder.
+ * Modules that work differently in Obsidian, swapped for the plugin's own versions: Python's
+ * worker (its code inside main.js, Pyodide's files from the plugin's folder), pdf.js (Obsidian's
+ * own copy), and the slide converter (the helper isn't reachable from Obsidian yet).
  */
-function obsidianEngine(): Plugin {
+const SWAPS: [RegExp, string][] = [
+  [/(^|\/)workerFactory(\.ts)?$/, 'obsidian/engineWorker.ts'],
+  [/(^|\/)core\/pdfjs(\.ts)?$/, 'obsidian/pdfjs.ts'],
+  [/(^|\/)converterAccess(\.ts)?$/, 'obsidian/converterAccess.ts'],
+];
+
+function obsidianSwaps(): Plugin {
   return {
-    name: 'pluset-obsidian-engine',
+    name: 'pluset-obsidian-swaps',
     enforce: 'pre',
     resolveId(source, importer) {
-      if (/(^|\/)workerFactory(\.ts)?$/.test(source) && importer?.includes('/src/engine/')) return `${root}obsidian/engineWorker.ts`;
-      return null;
+      if (!importer?.includes('/src/')) return null;
+      const swap = SWAPS.find(([re]) => re.test(source));
+      return swap ? `${root}${swap[1]}` : null;
     },
   };
 }
@@ -79,7 +87,7 @@ function scopeStyles(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [obsidianEngine(), scopeStyles()],
+  plugins: [obsidianSwaps(), scopeStyles()],
   optimizeDeps: { exclude: ['pyodide'] },
   // The worker is its own bundle, inlined into main.js; ES, so it can import Pyodide's module.
   worker: { format: 'es' },
