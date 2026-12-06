@@ -4,11 +4,18 @@
 
 .pluset-view {
   --bg: var(--background-primary);
-  --surface: var(--background-secondary);
+  --bg-side: var(--background-secondary);
+  --surface: var(--background-primary);
   --surface-2: var(--background-modifier-hover);
+  --hover: var(--background-modifier-hover);
+  --active: hsla(var(--interactive-accent-hsl), 0.15);
   --text: var(--text-normal);
   --muted: var(--text-muted);
+  --faint: var(--text-faint);
   --border: var(--background-modifier-border);
+  --border-strong: var(--background-modifier-border-hover);
+  --shadow: var(--shadow-l);
+  font-family: var(--font-interface);
   --accent: var(--interactive-accent);
   --accent-text: var(--text-on-accent);
   --ok: var(--color-green);
@@ -22,11 +29,12 @@
   color: var(--text);
 }
 
-.pluset-view { --sidebar-width: minmax(220px, 300px); }
+.pluset-view { --sidebar-width: minmax(220px, 280px); }
 .pluset-view .layout { height: 100%; }
 .pluset-view .viewer { height: 100%; }
 .pluset-view .class-select { width: 100%; }
 /* Obsidian gives buttons a fixed height; Pluset's wrap their text. */
 .pluset-view button { height: auto; box-shadow: none; }
-.pluset-view .library__book { word-break: normal; font-weight: 600; }
+.pluset-view .library__book { word-break: normal; }
+.pluset-view .sidebar { border-right-color: var(--divider-color, var(--border)); }
 .pluset-view .pluset-shell { height: 100%; }
