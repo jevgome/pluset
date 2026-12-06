@@ -126,11 +126,16 @@ button.library__delete:not(:disabled):active { box-shadow: none; }
 .viewer { --viewer-top: 24px; overflow-y: auto; padding: var(--viewer-top) 32px 64px; position: relative; }
 /* An item being laid out unseen before it's shown (see openSection). */
 .viewer-staging { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
+/* An item being read: the same box it was laid out in while hidden (see openSection in shell.ts). */
+.viewer-item { display: block; }
 .empty { max-width: 520px; margin: 15vh auto; text-align: center; color: var(--muted); }
 
 /* ---------- Section content ---------- */
 
 .zy-section { max-width: 820px; margin: 0 auto; }
+/* Long items open fast: a block below the screen isn't laid out until it's scrolled near
+   (openSection in shell.ts lays out the ones down to the reading position first). */
+.zy-block:not(.zy-block--shown) { content-visibility: auto; contain-intrinsic-size: auto 320px; }
 /* Stays at the top of the viewer while the item scrolls under it, centered in its band. */
 .zy-section__title {
   position: sticky; top: calc(-1 * var(--viewer-top, 0px)); z-index: 10; margin: calc(12px - var(--viewer-top, 0px)) 0 4px;

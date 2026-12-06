@@ -12,6 +12,13 @@ import { practicePanel } from './practice';
 
 export { h };
 
+/** Typesets a block rendered with renderSection's `mathLater`, once. */
+export function typesetBlock(el: HTMLElement): void {
+  if (el.dataset.typeset) return;
+  el.dataset.typeset = '1';
+  typeset(el);
+}
+
 /** Shown where a challenge value is randomized each attempt (${var} in the template). */
 const PLACEHOLDER = '▢';
 const fillPlaceholders = (s: string) => s.replace(/\$\{\s*[A-Za-z_]\w*\s*\}/g, PLACEHOLDER);
@@ -144,7 +151,11 @@ export function summarize(section: Section) {
   };
 }
 
-export function renderSection(section: Section): HTMLElement {
+/**
+ * `mathLater`: typeset only the title and summary now, and leave each block's math (class
+ * zy-block) to typesetBlock, for the caller to do when the block is about to be seen.
+ */
+export function renderSection(section: Section, { mathLater = false }: { mathLater?: boolean } = {}): HTMLElement {
   const s = summarize(section);
   const title = titleAddsToLabel(sectionLabel(section), section.title) ? `${sectionLabel(section)} ${section.title}` : sectionLabel(section);
   // A run of pages (slides, a PDF): a page counter with arrows beside the title instead of a summary line.
@@ -164,8 +175,13 @@ export function renderSection(section: Section): HTMLElement {
             ? `${s.participation} participation activities · ${s.challenge} challenge activities · ${s.figures} images` + (s.unsupported ? ` · ${s.unsupported} unsupported` : '')
             : `${s.figures} image${s.figures === 1 ? '' : 's'}`,
         ),
-    ...section.blocks.map((b) => renderBlock(b, section)),
+    ...section.blocks.map((b) => {
+      const el = renderBlock(b, section);
+      el.classList.add('zy-block');
+      return el;
+    }),
   );
-  typeset(root);
+  if (!mathLater) typeset(root);
+  else for (const el of root.children) if (!el.classList.contains('zy-block')) typeset(el as HTMLElement);
   return root;
 }
