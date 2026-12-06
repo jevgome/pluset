@@ -17,7 +17,7 @@ import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, locateClaude, runClaude } 
 import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
 import { loadVaultConfig, setVault, vaultFiles } from './vault.mjs';
 
-export const VERSION = 8;
+export const VERSION = 9;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs

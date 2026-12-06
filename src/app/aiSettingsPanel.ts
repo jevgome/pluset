@@ -2,7 +2,7 @@
 // Saves on every change and re-renders when the provider changes.
 
 import { checkHelper, DEFAULT_HELPER_URL } from '../ai/claudeCode';
-import { helperAccess, nativeHelper } from '../ai/helperLink';
+import { HELPER_RESTART, helperAccess, nativeHelper } from '../ai/helperLink';
 import { loadSettings, MAX_PARALLEL, PROVIDERS, providerMeta, saveSettings, type AiSettings, type EffortSetting, type ProviderId } from '../ai/settings';
 import { h } from './dom';
 
@@ -91,7 +91,7 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
               'Connected to the helper, but Claude Code isn’t installed on this computer (or the helper can’t find it). Install it from claude.com/claude-code and sign in by running "claude" once, or choose "Claude API" or "None" above.',
               'error',
             );
-          } else setStatus(native && 'url' in native ? 'Connected to the helper (Chrome starts it when Pluset needs it).' : 'Connected to the helper.');
+          } else setStatus(native && 'url' in native ? 'Connected to the helper (Pluset starts it when it needs it).' : 'Connected to the helper.');
         } catch (e) {
           setStatus(e instanceof Error ? e.message : String(e), 'error');
         }
@@ -118,7 +118,7 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
         meta.helpUrl ? h('a', { href: meta.helpUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Get an API key') : '',
       ),
       h('label', { class: 'field' }, h('span', {}, meta.keyLabel), keyInput),
-      h('p', { class: 'hint' }, 'Stored only in this browser.'),
+      h('p', { class: 'hint' }, 'Stored only on this computer.'),
       ...providerFields,
       h('label', { class: 'field' }, h('span', {}, 'Model that writes (problems, summaries, cheat sheets)'), modelSelect('ai-gen-model', s.generatorModel, 'generatorModel')),
       h('label', { class: 'field' }, h('span', {}, 'Model that reviews problems'), modelSelect('ai-rev-model', s.reviewerModel, 'reviewerModel')),
@@ -129,7 +129,7 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
         'p',
         { class: 'hint' },
         'For summaries: how many sections are written at the same time. Same total usage, finishes sooner, but more likely to hit a rate limit.',
-        s.provider === 'claude-code' ? ' Needs the helper from this version or later (reload Pluset at chrome://extensions to restart it).' : '',
+        s.provider === 'claude-code' ? ` Needs the helper from this version or later (to restart it, ${HELPER_RESTART}).` : '',
       ),
       status,
     );

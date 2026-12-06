@@ -10,12 +10,13 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 /**
  * Modules that work differently in Obsidian, swapped for the plugin's own versions: Python's
  * worker (its code inside main.js, Pyodide's files from the plugin's folder), pdf.js (Obsidian's
- * own copy), and the slide converter (the helper isn't reachable from Obsidian yet).
+ * own copy), the slide converter, and how the helper is started and reached.
  */
 const SWAPS: [RegExp, string][] = [
   [/(^|\/)workerFactory(\.ts)?$/, 'obsidian/engineWorker.ts'],
   [/(^|\/)core\/pdfjs(\.ts)?$/, 'obsidian/pdfjs.ts'],
   [/(^|\/)converterAccess(\.ts)?$/, 'obsidian/converterAccess.ts'],
+  [/(^|\/)helperLink(\.ts)?$/, 'obsidian/helperLink.ts'],
 ];
 
 function obsidianSwaps(): Plugin {
@@ -108,7 +109,8 @@ export default defineConfig({
     },
     rollupOptions: {
       external: ['obsidian', 'electron', ...builtinModules, ...builtinModules.map((m) => `node:${m}`)],
-      output: { exports: 'default' },
+      // One file: Obsidian loads only main.js (the AI panels import some modules on demand).
+      output: { exports: 'default', inlineDynamicImports: true },
     },
   },
 });

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain JS module
 import { findClaude, locateClaude } from '../helper/claude.mjs';
 // @ts-expect-error plain JS module
@@ -9,7 +9,7 @@ import { createHelper } from '../helper/server.mjs';
 // @ts-expect-error plain JS module
 import { officeCandidates } from '../helper/convert.mjs';
 // @ts-expect-error plain JS module
-import { frame, reader } from '../helper/native.mjs';
+import { frame, reader, watchShared } from '../helper/native.mjs';
 // @ts-expect-error plain JS module
 import { findExtensionIds, hostManifest } from '../scripts/helper-service.mjs';
 
@@ -22,6 +22,33 @@ describe('native messaging framing', () => {
     const bytes = Buffer.concat([frame({ type: 'ready', url: 'http://localhost:1', token: 'é' }), frame({ type: 'pong' })]);
     for (let i = 0; i < bytes.length; i += 5) read(bytes.subarray(i, i + 5));
     expect(got).toEqual([{ type: 'ready', url: 'http://localhost:1', token: 'é' }, { type: 'pong' }]);
+  });
+});
+
+describe('sharing a helper between Chrome and Obsidian', () => {
+  it('starts its own when the one it uses stops, unless another connection did first', async () => {
+    vi.useFakeTimers();
+    try {
+      let up = true;
+      const started: number[] = [];
+      const stop = watchShared('http://localhost:48230', 't', 48230, { every: 1000, check: async () => up, start: async (_t: string, port: number) => void started.push(port) });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(started).toEqual([]);
+      up = false;
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(started).toEqual([48230]);
+      stop();
+
+      // Another connection takes over during the short wait: keep using that one.
+      let calls = 0;
+      const others: number[] = [];
+      const stop2 = watchShared('http://localhost:48230', 't', 48230, { every: 1000, check: async () => ++calls !== 1, start: async (_t: string, p: number) => void others.push(p) });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(others).toEqual([]);
+      stop2();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

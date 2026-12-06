@@ -6,10 +6,10 @@ import 'katex/dist/katex.min.css';
 import '../src/app/styles.css';
 
 import { Plugin, type TAbstractFile } from 'obsidian';
-import type { Prefs } from '../src/core/prefs';
-import { usePrefs } from '../src/core/prefs';
+import { prefWatchers, usePrefs, type Prefs } from '../src/core/prefs';
 import { useDataStore } from '../src/core/store';
 import { usePyodideFiles } from './engineWorker';
+import { stopHelper } from './helperLink';
 import { adapterStore, DATA_DIR } from './vaultStore';
 import { PlusetView, VIEW_TYPE } from './view';
 
@@ -45,15 +45,28 @@ export default class PlusetPlugin extends Plugin {
   override onunload() {
     if (this.refreshSoon !== null) window.clearTimeout(this.refreshSoon);
     if (this.notesSoon !== null) window.clearTimeout(this.notesSoon);
+    stopHelper();
   }
 
   /** Settings for this device only, in Obsidian's per-device storage: never synced with the vault. */
   private devicePrefs(): Prefs {
+    const app = this.app;
     const k = (key: string) => `pluset:${key}`;
+    const read = (key: string) => (app.loadLocalStorage(k(key)) ?? undefined) as unknown;
+    const w = prefWatchers();
     return {
-      get: async <T>(key: string) => (this.app.loadLocalStorage(k(key)) ?? undefined) as T | undefined,
-      set: async (key, value) => this.app.saveLocalStorage(k(key), value),
-      remove: async (key) => this.app.saveLocalStorage(k(key), null),
+      get: async <T>(key: string) => read(key) as T | undefined,
+      async set(key, value) {
+        const old = read(key);
+        app.saveLocalStorage(k(key), value);
+        w.changed(key, value, old);
+      },
+      async remove(key) {
+        const old = read(key);
+        app.saveLocalStorage(k(key), null);
+        w.changed(key, undefined, old);
+      },
+      watch: w.watch,
     };
   }
 

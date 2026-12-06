@@ -93,18 +93,50 @@ async function main() {
 
   const token = loadOrCreateToken(join(homedir(), '.config', 'pluset', 'helper-token'));
   const port = Number(process.env.PLUSET_HELPER_PORT || 48230);
-  // Reuse one already running in a terminal ("npm run helper"); otherwise start our own.
-  if (await helperAt(`http://localhost:${port}`, token)) {
-    log(`Using the helper already running at http://localhost:${port}.`);
-    send({ type: 'ready', url: `http://localhost:${port}`, token, version: VERSION });
+  const here = `http://localhost:${port}`;
+  // Reuse one already running: started for another app (Chrome and the Obsidian plugin each
+  // start one; the first serves both) or in a terminal ("npm run helper"). Otherwise start our own.
+  if (await helperAt(here, token)) {
+    log(`Using the helper already running at ${here}.`);
+    send({ type: 'ready', url: here, token, version: VERSION });
+    watchShared(here, token, port);
     return;
   }
+  await startOwn(token, port);
+}
+
+/** Starts the HTTP helper here, and tells the app where it is. */
+async function startOwn(token, port) {
   const server = createHelper({ token, log });
   const at = await listen(server, port);
   const url = `http://localhost:${at}`;
-  log(`Started by the browser (helper version ${VERSION}) at ${url}.`);
+  log(`Started (helper version ${VERSION}) at ${url}.`);
   send({ type: 'ready', url, token, version: VERSION });
   void findSoffice().then((bin) => log(bin ? `LibreOffice: ${bin}` : 'LibreOffice not found: PowerPoint slides are imported as text.'));
+}
+
+/**
+ * The helper we're using belongs to another app's connection, and stops when that app closes:
+ * then start our own, on the same port when it's free (else the other app's connection got it
+ * first: use that one).
+ */
+export function watchShared(url, token, port, { every = 15_000, check = helperAt, start = startOwn } = {}) {
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy || (await check(url, token))) return;
+    busy = true;
+    // Give another connection noticing at the same moment a chance to go first.
+    await new Promise((r) => setTimeout(r, Math.random() * 2000));
+    if (await check(url, token)) return void (busy = false);
+    clearInterval(timer);
+    log(`The helper at ${url} stopped; starting this one.`);
+    await start(token, port).catch((e) => {
+      log(`Couldn't start: ${e?.stack ?? e}`);
+      send({ type: 'error', error: String(e?.message ?? e) });
+    });
+  }, every);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

@@ -1,8 +1,9 @@
 // The Pluset view in Obsidian: the same main screen as the extension's app (src/app/shell.ts),
-// reading Pluset's folder in this vault, with the sources Obsidian can sync (notes in the vault).
-// What only the extension can do yet is shown disabled.
+// reading Pluset's folder in this vault, with the sources Obsidian can sync (notes in the vault)
+// and the AI features (through the helper the plugin starts, or the Claude API).
 
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
+import { aiFeature } from '../src/app/aiFeature';
 import { mountShell, type Shell } from '../src/app/shell';
 import { askText, askYesNo } from './dialogs';
 import { obsidianSources } from './sources';
@@ -36,6 +37,7 @@ export class PlusetView extends ItemView {
     this.contentEl.addClass('pluset-view');
     this.shell = mountShell(this.contentEl, {
       sources: obsidianSources(this.app, DATA_DIR),
+      ai: aiFeature,
       unavailable: UNAVAILABLE,
       prompt: (message, value) => askText(this.app, message, value),
       confirm: (message) => askYesNo(this.app, message),

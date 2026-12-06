@@ -1,10 +1,11 @@
-// AI settings, stored locally in the extension (chrome.storage.local is not synced
-// to other devices). API keys never leave the browser except in requests to the
-// provider they belong to.
+// AI settings, kept on this computer only (prefs: the extension's chrome.storage.local, or
+// Obsidian's per-device storage), never in the vault that syncs. API keys never leave this
+// computer except in requests to the provider they belong to.
 
 import { claudeProvider, CLAUDE_MODELS } from './anthropic';
 import { claudeCodeProvider, CLAUDE_CODE_MODELS, DEFAULT_HELPER_URL } from './claudeCode';
 import { SETTINGS_KEY } from './enabled';
+import { prefs } from '../core/prefs';
 import { helperAccess } from './helperLink';
 import type { AiProvider, ModelInfo } from './provider';
 
@@ -60,8 +61,8 @@ export const PROVIDERS: ProviderMeta[] = [
     label: 'Claude Code (your Claude plan)',
     models: CLAUDE_CODE_MODELS,
     keyLabel: 'Helper token (only for a helper you start yourself)',
-    keyHint: 'leave empty: Chrome starts the helper',
-    help: 'Uses your Claude subscription through Claude Code, no API key needed. Run "npm run helper:install" in the project folder once; Chrome then starts the helper whenever Pluset needs it.',
+    keyHint: 'leave empty: Pluset starts the helper',
+    help: 'Uses your Claude subscription through Claude Code, no API key needed. Run "npm run helper:install" in the project folder once; Pluset then starts the helper whenever it needs it (in Chrome and in Obsidian).',
     helpUrl: null,
   },
   {
@@ -87,8 +88,7 @@ export const PROVIDERS: ProviderMeta[] = [
 const KEY = SETTINGS_KEY;
 
 export async function loadSettings(): Promise<AiSettings> {
-  const got = await chrome.storage.local.get(KEY);
-  const saved = (got[KEY] ?? {}) as Partial<AiSettings>;
+  const saved = (await prefs().get<Partial<AiSettings>>(KEY)) ?? {};
   // Settings saved before the Claude Code provider existed had an API key: keep using the API then.
   const provider = saved.provider ?? (saved.apiKeys?.anthropic ? 'anthropic' : DEFAULT_SETTINGS.provider);
   const parallel = Math.min(MAX_PARALLEL, Math.max(1, Math.round(Number(saved.parallel) || 1)));
@@ -97,7 +97,7 @@ export async function loadSettings(): Promise<AiSettings> {
 }
 
 export async function saveSettings(s: AiSettings): Promise<void> {
-  await chrome.storage.local.set({ [KEY]: s });
+  await prefs().set(KEY, s);
 }
 
 export function providerMeta(id: ProviderId): ProviderMeta {

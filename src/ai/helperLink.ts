@@ -9,6 +9,15 @@ import { AiError } from './provider';
 export const NATIVE_HOST = 'com.pluset.helper';
 export const DEFAULT_HELPER_URL = 'http://localhost:48230';
 
+/** Requests to the helper (the Obsidian plugin's build sends them through Node instead: obsidian/helperLink.ts). */
+export const helperFetch: typeof fetch = (input, init) => fetch(input, init);
+
+/** How to restart the helper, said after "out of date" and the like. */
+export const HELPER_RESTART = 'reload Pluset at chrome://extensions to restart it';
+
+/** Said when the helper doesn't answer. */
+export const HELPER_UNREACHABLE = 'Couldn’t reach the Pluset helper. Reload Pluset at chrome://extensions to start it again; if it was never set up, run "npm run helper:install" in the project folder once.';
+
 export interface HelperAccess {
   url: string;
   token: string;

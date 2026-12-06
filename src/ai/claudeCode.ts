@@ -3,7 +3,7 @@
 // login. No API key or API billing; usage counts toward the plan's limits. Images
 // and PDFs are passed through to Claude Code as content blocks.
 
-import { DEFAULT_HELPER_URL } from './helperLink';
+import { DEFAULT_HELPER_URL, HELPER_RESTART, HELPER_UNREACHABLE, helperFetch } from './helperLink';
 import { AiError, type AiErrorKind, type AiProvider, type ContentPart, type JsonRequest, type JsonResponse, type ModelInfo, type TextRequest, type TextResponse } from './provider';
 
 export { DEFAULT_HELPER_URL };
@@ -23,13 +23,13 @@ const KINDS: Record<string, AiErrorKind> = { rate_limit: 'rate_limit', auth: 'au
 
 async function call(opts: ClaudeCodeOptions, path: string, init: RequestInit = {}): Promise<Response> {
   try {
-    return await fetch(`${opts.url.replace(/\/+$/, '')}${path}`, {
+    return await helperFetch(`${opts.url.replace(/\/+$/, '')}${path}`, {
       ...init,
       headers: { ...(init.headers ?? {}), authorization: `Bearer ${opts.token}`, 'content-type': 'application/json' },
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw new AiError('cancelled', 'Cancelled.');
-    throw new AiError('network', 'Couldn’t reach the Pluset helper. Reload Pluset at chrome://extensions to start it again; if it was never set up, run "npm run helper:install" in the project folder once.');
+    throw new AiError('network', HELPER_UNREACHABLE);
   }
 }
 
@@ -68,7 +68,7 @@ function requireFeature(opts: ClaudeCodeOptions, feature: 'images' | 'stream', m
     check = (async () => {
       const res = await call(opts, '/health');
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-      if (res.ok && !body[feature]) throw new AiError('other', `The Pluset helper is out of date and ${missing}. Reload Pluset at chrome://extensions to restart it (or restart "npm run helper").`);
+      if (res.ok && !body[feature]) throw new AiError('other', `The Pluset helper is out of date and ${missing}. To restart it, ${HELPER_RESTART} (or restart "npm run helper").`);
     })();
     check.catch(() => featureChecked.delete(key));
     featureChecked.set(key, check);
