@@ -167,6 +167,8 @@ export interface AskHandle {
   select(): void;
   /** Shows or hides the Ask button. */
   showButton(on: boolean): void;
+  /** Puts the Ask button this far (px) from the window's top and right edges; null puts it back at the bottom right. */
+  placeButton(at: { top: number; right: number } | null): void;
   /** Removes it from the page. */
   dispose(): void;
 }
@@ -553,6 +555,11 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
     showButton(on) {
       buttonOn = on;
       showLaunch();
+    },
+    placeButton(at) {
+      launch.style.top = at ? `${at.top}px` : '';
+      launch.style.right = at ? `${at.right}px` : '';
+      launch.style.bottom = at ? 'auto' : '';
     },
     dispose() {
       closePopup();

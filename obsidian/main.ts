@@ -49,6 +49,7 @@ export default class PlusetPlugin extends Plugin {
       this.showAsk();
       this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.showAsk()));
       this.registerEvent(this.app.workspace.on('layout-change', () => this.showAsk()));
+      this.registerEvent(this.app.workspace.on('resize', () => this.showAsk()));
       this.registerEvent(this.app.vault.on('create', changed));
       this.registerEvent(this.app.vault.on('modify', changed));
       this.registerEvent(this.app.vault.on('delete', changed));
@@ -70,7 +71,13 @@ export default class PlusetPlugin extends Plugin {
    */
   private showAsk() {
     const view = this.app.workspace.getActiveViewOfType(PlusetView) ?? this.app.workspace.getMostRecentLeaf()?.view;
-    this.ask?.showButton(view instanceof PlusetView);
+    const on = view instanceof PlusetView;
+    this.ask?.showButton(on);
+    // At the top right of the Pluset tab's page, just under its header.
+    if (on) {
+      const box = view.contentEl.getBoundingClientRect();
+      this.ask?.placeButton({ top: box.top + 10, right: window.innerWidth - box.right + 18 });
+    }
   }
 
   /** Settings for this device only, in Obsidian's per-device storage: never synced with the vault. */
