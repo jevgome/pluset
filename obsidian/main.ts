@@ -20,6 +20,8 @@ export default class PlusetPlugin extends Plugin {
   private refreshSoon: number | null = null;
   private notesSoon: number | null = null;
   private ask: AskHandle | null = null;
+  private titleWatch: MutationObserver | null = null;
+  private titleViewer: Element | null = null;
 
   override async onload() {
     useDataStore(adapterStore(this.app.vault.adapter));
@@ -49,7 +51,6 @@ export default class PlusetPlugin extends Plugin {
       this.showAsk();
       this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.showAsk()));
       this.registerEvent(this.app.workspace.on('layout-change', () => this.showAsk()));
-      this.registerEvent(this.app.workspace.on('resize', () => this.showAsk()));
       this.registerEvent(this.app.vault.on('create', changed));
       this.registerEvent(this.app.vault.on('modify', changed));
       this.registerEvent(this.app.vault.on('delete', changed));
@@ -61,6 +62,7 @@ export default class PlusetPlugin extends Plugin {
     if (this.refreshSoon !== null) window.clearTimeout(this.refreshSoon);
     if (this.notesSoon !== null) window.clearTimeout(this.notesSoon);
     stopHelper();
+    this.titleWatch?.disconnect();
     this.ask?.dispose();
     this.ask = null;
   }
@@ -73,10 +75,23 @@ export default class PlusetPlugin extends Plugin {
     const view = this.app.workspace.getActiveViewOfType(PlusetView) ?? this.app.workspace.getMostRecentLeaf()?.view;
     const on = view instanceof PlusetView;
     this.ask?.showButton(on);
-    // At the top right of the Pluset tab's page, just under its header.
-    if (on) {
-      const box = view.contentEl.getBoundingClientRect();
-      this.ask?.placeButton({ top: box.top + 10, right: window.innerWidth - box.right + 18 });
+    this.watchTitle(on ? view.contentEl.querySelector('.viewer') : null);
+  }
+
+  /** Keeps the Ask button under the title of what's open in `viewer`, as items open and finish drawing. */
+  private watchTitle(viewer: Element | null) {
+    if (viewer === this.titleViewer) return;
+    this.titleWatch?.disconnect();
+    this.titleWatch = null;
+    this.titleViewer = viewer;
+    const place = () => {
+      const title = viewer?.querySelector('h1, h2');
+      this.ask?.putButton(title ? (title.closest('header') ?? title) : null);
+    };
+    place();
+    if (viewer) {
+      this.titleWatch = new MutationObserver(place);
+      this.titleWatch.observe(viewer, { childList: true, subtree: true });
     }
   }
 

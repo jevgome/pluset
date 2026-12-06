@@ -42,6 +42,7 @@ const CSS = `
   font: 600 13px/1 system-ui, sans-serif; padding: 9px 13px; border-radius: 999px; border: 1px solid #3b5bdb;
   background: #3b5bdb; color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .launch:hover { background: #364fc7; }
+:host([class$="-button"]) .launch { position: static; display: inline-flex; margin: 0 0 12px; }
 .launch kbd { font: 500 11px/1 system-ui, sans-serif; opacity: .8; }
 .layer { position: fixed; inset: 0; z-index: 2147483600; cursor: ${CROSSHAIR}; background: rgba(0,0,0,.25); touch-action: none; }
 .layer.dragging { background: transparent; }
@@ -167,8 +168,8 @@ export interface AskHandle {
   select(): void;
   /** Shows or hides the Ask button. */
   showButton(on: boolean): void;
-  /** Puts the Ask button this far (px) from the window's top and right edges; null puts it back at the bottom right. */
-  placeButton(at: { top: number; right: number } | null): void;
+  /** Puts the Ask button in the page, right after `after` (where it scrolls with the page); null puts it back at the bottom right. */
+  putButton(after: Element | null): void;
   /** Removes it from the page. */
   dispose(): void;
 }
@@ -205,11 +206,15 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
   showLaunch();
   root.append(launch);
 
+  // In the page instead (putButton): its own host there, so the page's styles stay out of it.
+  let inline: { host: HTMLElement; root: ShadowRoot } | null = null;
+
   // Hidden, and the shortcut ignored, while AI is turned off in AI settings.
   let off = false;
   watchAiEnabled((on) => {
     off = !on;
     host.style.display = on ? '' : 'none';
+    if (inline) inline.host.style.display = on ? 'block' : 'none';
     if (off) closePopup();
   });
 
@@ -556,15 +561,32 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
       buttonOn = on;
       showLaunch();
     },
-    placeButton(at) {
-      launch.style.top = at ? `${at.top}px` : '';
-      launch.style.right = at ? `${at.right}px` : '';
-      launch.style.bottom = at ? 'auto' : '';
+    putButton(after) {
+      if (!after) {
+        if (inline) {
+          root.append(launch);
+          inline.host.remove();
+          inline = null;
+        }
+        return;
+      }
+      if (!inline) {
+        const h = document.createElement('div');
+        h.className = `${HOST_CLASS}-button`;
+        for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup']) h.addEventListener(type, (e) => e.stopPropagation());
+        const r = h.attachShadow({ mode: 'open' });
+        r.append(el('style', '', CSS));
+        inline = { host: h, root: r };
+      }
+      inline.host.style.display = off ? 'none' : 'block';
+      if (launch.parentNode !== inline.root) inline.root.append(launch);
+      if (after.nextSibling !== inline.host) after.after(inline.host);
     },
     dispose() {
       closePopup();
       off = true;
       host.remove();
+      inline?.host.remove();
     },
   };
 }
