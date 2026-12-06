@@ -9,6 +9,7 @@ import { Plugin, type TAbstractFile } from 'obsidian';
 import type { Prefs } from '../src/core/prefs';
 import { usePrefs } from '../src/core/prefs';
 import { useDataStore } from '../src/core/store';
+import { usePyodideFiles } from './engineWorker';
 import { adapterStore, DATA_DIR } from './vaultStore';
 import { PlusetView, VIEW_TYPE } from './view';
 
@@ -18,6 +19,9 @@ export default class PlusetPlugin extends Plugin {
   override async onload() {
     useDataStore(adapterStore(this.app.vault.adapter));
     usePrefs(this.devicePrefs());
+    // Python for practice problems: Pyodide's files sit in the plugin's folder (plugin:install copies them).
+    const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    usePyodideFiles((name) => this.app.vault.adapter.readBinary(`${dir}/pyodide/${name}`));
 
     this.registerView(VIEW_TYPE, (leaf) => new PlusetView(leaf));
     this.addRibbonIcon('graduation-cap', 'Open Pluset', () => void this.openView());

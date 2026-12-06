@@ -1,23 +1,29 @@
 // Builds the Obsidian plugin into dist-obsidian/: main.js (CommonJS, as Obsidian loads it),
 // styles.css and manifest.json. "npm run plugin:install" copies them into your vault.
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
-/** The Python engine doesn't run in Obsidian yet: practice panels get a stand-in that says so. */
-function stubEngine(): Plugin {
+/**
+ * Python's worker starts differently in Obsidian (obsidian/engineWorker.ts): its code goes inside
+ * main.js, and Pyodide's files come from the plugin's folder.
+ */
+function obsidianEngine(): Plugin {
   return {
-    name: 'pluset-stub-engine',
+    name: 'pluset-obsidian-engine',
     enforce: 'pre',
-    resolveId(source) {
-      if (/(^|\/)engine\/client(\.ts)?$/.test(source)) return `${root}obsidian/engineStub.ts`;
+    resolveId(source, importer) {
+      if (/(^|\/)workerFactory(\.ts)?$/.test(source) && importer?.includes('/src/engine/')) return `${root}obsidian/engineWorker.ts`;
       return null;
     },
   };
 }
+
+/** Pyodide's runtime files, copied next to main.js (plugin:install puts them in the vault). */
+const PYODIDE_FILES = ['pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'];
 
 /**
  * Splits CSS into its top-level rules (minified CSS: no comments; Pluset's and KaTeX's styles
@@ -64,12 +70,19 @@ function scopeStyles(): Plugin {
       const out = `${root}dist-obsidian/styles.css`;
       writeFileSync(out, scopeCss(readFileSync(out, 'utf8'), readFileSync(`${root}obsidian/plugin.css`, 'utf8')));
       copyFileSync(`${root}obsidian/manifest.json`, `${root}dist-obsidian/manifest.json`);
+      // Vite's stand-in for Node modules that Pyodide's loader would use under Node: unused here.
+      rmSync(`${root}dist-obsidian/assets`, { recursive: true, force: true });
+      mkdirSync(`${root}dist-obsidian/pyodide`, { recursive: true });
+      for (const f of PYODIDE_FILES) copyFileSync(`${root}node_modules/pyodide/${f}`, `${root}dist-obsidian/pyodide/${f}`);
     },
   };
 }
 
 export default defineConfig({
-  plugins: [stubEngine(), scopeStyles()],
+  plugins: [obsidianEngine(), scopeStyles()],
+  optimizeDeps: { exclude: ['pyodide'] },
+  // The worker is its own bundle, inlined into main.js; ES, so it can import Pyodide's module.
+  worker: { format: 'es' },
   // public/ is the extension's (icons for Chrome).
   publicDir: false,
   build: {

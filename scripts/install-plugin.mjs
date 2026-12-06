@@ -16,6 +16,8 @@ import { localPath } from '../helper/vault.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = ['main.js', 'styles.css', 'manifest.json'];
+/** Python for practice problems (about 13 MB). */
+const PYODIDE = ['pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'].map((f) => `pyodide/${f}`);
 
 function vaultPath() {
   const given = process.argv[2];
@@ -33,15 +35,20 @@ if (!existsSync(join(vault, '.obsidian'))) {
   console.error(`${vault} isn’t an Obsidian vault (it has no .obsidian folder).`);
   process.exit(1);
 }
-for (const f of FILES) {
+for (const f of [...FILES, ...PYODIDE]) {
   if (!existsSync(join(root, 'dist-obsidian', f))) {
     console.error(`dist-obsidian/${f} is missing: run "npm run build" first.`);
     process.exit(1);
   }
 }
 const target = join(vault, '.obsidian', 'plugins', 'pluset');
-mkdirSync(target, { recursive: true });
+mkdirSync(join(target, 'pyodide'), { recursive: true });
 for (const f of FILES) copyFileSync(join(root, 'dist-obsidian', f), join(target, f));
-const kb = Math.round(FILES.reduce((n, f) => n + statSync(join(target, f)).size, 0) / 1024);
+// Pyodide only changes with a Pyodide update: skip files already there at the same size.
+for (const f of PYODIDE) {
+  const to = join(target, f);
+  if (!existsSync(to) || statSync(to).size !== statSync(join(root, 'dist-obsidian', f)).size) copyFileSync(join(root, 'dist-obsidian', f), to);
+}
+const kb = Math.round([...FILES, ...PYODIDE].reduce((n, f) => n + statSync(join(target, f)).size, 0) / 1024);
 console.log(`Installed the Pluset plugin (${kb} KB) in ${target}`);
 console.log('In Obsidian: Settings → Community plugins → turn on Pluset (if it was on already, turn it off and on).');
