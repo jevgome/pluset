@@ -7,15 +7,13 @@
 // page's styles or handlers interfere.
 
 import { watchAiEnabled } from '../ai/enabled';
+import { prefs } from '../core/prefs';
 import { answerSoFar, fileLinks, pageText, readRegion, renderAnswer, type Box } from './dom';
 import {
-  ASK_PORT,
   type AskCapture,
   type AskFiles,
-  type AskMessage,
   type AskQuestion,
   type AskTurn,
-  type AskUpdate,
   type CaptureResponse,
   type FilesResponse,
   type PageFile,
@@ -45,7 +43,7 @@ const CSS = `
   background: #3b5bdb; color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .launch:hover { background: #364fc7; }
 .launch kbd { font: 500 11px/1 system-ui, sans-serif; opacity: .8; }
-.layer { position: fixed; inset: 0; z-index: 2147483600; cursor: ${CROSSHAIR}; background: rgba(0,0,0,.25); }
+.layer { position: fixed; inset: 0; z-index: 2147483600; cursor: ${CROSSHAIR}; background: rgba(0,0,0,.25); touch-action: none; }
 .layer.dragging { background: transparent; }
 .box { position: fixed; border: 2px solid #4dabf7; box-shadow: 0 0 0 99999px rgba(0,0,0,.35); pointer-events: none; }
 .tip { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483601; pointer-events: none;
@@ -138,69 +136,43 @@ const frames = () =>
     new Promise<void>((r) => setTimeout(r, 150)),
   ]);
 
-const RELOAD_HINT = 'If you just reloaded the extension, reload this page.';
-
-async function send<T>(msg: AskMessage): Promise<T> {
-  try {
-    return (await chrome.runtime.sendMessage(msg)) as T;
-  } catch (e) {
-    throw new Error(`${errorText(e)}\n${RELOAD_HINT}`);
-  }
-}
-
-/**
- * Asks `q` over its own connection to the service worker. `onText` gets the whole answer so far
- * each time a piece arrives. Calling the returned cancel closes the connection, which stops the request.
- */
-function askStreaming(q: AskQuestion, onText: (soFar: string) => void): { done: Promise<{ answer: string; model: string }>; cancel: () => void } {
-  let port: chrome.runtime.Port;
-  try {
-    port = chrome.runtime.connect({ name: ASK_PORT });
-  } catch (e) {
-    return { done: Promise.reject(new Error(`${errorText(e)}\n${RELOAD_HINT}`)), cancel: () => {} };
-  }
-  let settled = false;
-  let fail: (e: Error) => void = () => {};
-  const done = new Promise<{ answer: string; model: string }>((resolve, reject) => {
-    fail = reject;
-    let soFar = '';
-    port.onMessage.addListener((u: AskUpdate) => {
-      if (u.type === 'text') onText((soFar += u.piece));
-      else {
-        settled = true;
-        port.disconnect();
-        if (u.type === 'done') resolve(u);
-        else reject(new Error(u.error));
-      }
-    });
-    port.onDisconnect.addListener(() => {
-      if (!settled) reject(new Error(`The answer stopped before it finished. ${RELOAD_HINT}`));
-      settled = true;
-    });
-  });
-  port.postMessage(q);
-  return {
-    done,
-    cancel: () => {
-      if (settled) return;
-      settled = true;
-      port.disconnect();
-      fail(new Error('Cancelled.'));
-    },
-  };
+/** What Ask needs from where it runs: the extension (chromeBackend.ts) or the Obsidian plugin. */
+export interface AskBackend {
+  /** The keyboard shortcut that starts Ask, shown on its button ("" if none). */
+  shortcut(): Promise<string>;
+  /** Added to the button's tooltip when there's no shortcut. */
+  noShortcutHint?: string;
+  /** A screenshot of part of the window (viewport coordinates). */
+  capture(req: AskCapture): Promise<CaptureResponse>;
+  /** The text of the files attached to the page (for a question about the whole page), where they can be read. */
+  files?(req: AskFiles): Promise<FilesResponse>;
+  /** Asks `q`; `onText` gets the whole answer so far each time a piece arrives. `cancel` stops it. */
+  ask(q: AskQuestion, onText: (soFar: string) => void): { done: Promise<{ answer: string; model: string }>; cancel: () => void };
+  /** Calls `start` when Ask's keyboard shortcut is pressed. */
+  onStart?(start: () => void): void;
+  /** The title and address of what's being asked about (default: the page's). */
+  page?(): { title: string; url: string };
 }
 
 export interface AskOptions {
-  /** For extension pages: this page's tab ID, to ignore shortcut broadcasts meant for other tabs. */
-  tabId?: () => Promise<number | undefined>;
   /** Show the Ask button (default true); without it, Ask starts only from the keyboard shortcut. */
   button?: boolean;
   /** Look for files attached to the page when asking about all of it (default true: HuskyCT and zyBooks). */
   files?: boolean;
 }
 
-export function startAsk(opts: AskOptions = {}): void {
-  if (document.querySelector(`.${HOST_CLASS}`)) return;
+/** A running Ask overlay. */
+export interface AskHandle {
+  /** Starts a selection, as the button does. */
+  select(): void;
+  /** Shows or hides the Ask button. */
+  showButton(on: boolean): void;
+  /** Removes it from the page. */
+  dispose(): void;
+}
+
+export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHandle | null {
+  if (document.querySelector(`.${HOST_CLASS}`)) return null;
   const host = document.createElement('div');
   host.className = HOST_CLASS;
   // Keep the page's own handlers (zyBooks keyboard shortcuts, click handlers) out of our UI.
@@ -217,15 +189,18 @@ export function startAsk(opts: AskOptions = {}): void {
   launch.type = 'button';
   launch.title = 'Select part of the page, or type to ask about the whole page';
   // The shortcut Chrome actually set (none if it clashed with one of Chrome's own).
-  void send<string>({ type: 'pluset:ask:shortcut' })
+  void backend
+    .shortcut()
     .then((key) => {
       kbd.textContent = key || '';
       kbd.hidden = !key;
-      if (!key) launch.title += '. Set a keyboard shortcut for it at chrome://extensions/shortcuts to include screenshots.';
+      if (!key && backend.noShortcutHint) launch.title += `. ${backend.noShortcutHint}`;
     })
     .catch(() => {});
   launch.addEventListener('click', () => void select());
-  if (opts.button === false) launch.style.display = 'none';
+  let buttonOn = opts.button !== false;
+  const showLaunch = () => (launch.style.display = buttonOn ? '' : 'none');
+  showLaunch();
   root.append(launch);
 
   // Hidden, and the shortcut ignored, while AI is turned off in AI settings.
@@ -242,10 +217,10 @@ export function startAsk(opts: AskOptions = {}): void {
     const p = v as Partial<Position> | undefined;
     savedPosition = p && Number.isFinite(p.left) && Number.isFinite(p.top) ? { left: p.left!, top: p.top! } : null;
   };
-  void chrome.storage.local.get(POSITION_KEY).then((got) => readPosition(got[POSITION_KEY]), () => {});
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && POSITION_KEY in changes) readPosition(changes[POSITION_KEY]!.newValue);
-  });
+  void prefs()
+    .get(POSITION_KEY)
+    .then(readPosition, () => {});
+  prefs().watch(POSITION_KEY, readPosition);
 
   let popup: HTMLElement | null = null;
   /** Stops the question the popup is waiting on, if any. */
@@ -344,13 +319,13 @@ export function startAsk(opts: AskOptions = {}): void {
       // The whole page: all its text, and the files attached to it (read while the question is typed).
       let files: Promise<FilesResponse> | undefined;
       if (whole) region.context = pageText(IGNORE);
-      if (whole && opts.files !== false) {
+      if (whole && opts.files !== false && backend.files) {
         const req: AskFiles = { type: 'pluset:ask:files', url: location.href, links: fileLinks() };
-        files = send<FilesResponse>(req).catch((e): FilesResponse => ({ ok: false, error: errorText(e) }));
+        files = backend.files(req).catch((e): FilesResponse => ({ ok: false, error: errorText(e) }));
       }
       const capture: AskCapture = { type: 'pluset:ask:capture', box, viewportWidth: window.innerWidth };
       const shot = await Promise.race([
-        send<CaptureResponse>(capture).catch((e): CaptureResponse => ({ ok: false, error: errorText(e) })),
+        backend.capture(capture).catch((e): CaptureResponse => ({ ok: false, error: errorText(e) })),
         new Promise<CaptureResponse>((r) => setTimeout(() => r({ ok: false, error: 'the screenshot took too long' }), 5000)),
       ]);
       openPopup(box, shot.ok ? shot.image : null, region, shot.ok ? null : shot.error, whole ? { typed: typing?.stop() ?? '', files, send: picked.send } : null);
@@ -418,10 +393,10 @@ export function startAsk(opts: AskOptions = {}): void {
       filesNote.hidden = !include.checked;
     };
     const includeReady = image
-      ? chrome.storage.local
+      ? prefs()
           .get(INCLUDE_KEY)
-          .then((got) => {
-            include.checked = got[INCLUDE_KEY] !== false;
+          .then((saved) => {
+            include.checked = saved !== false;
             showIncluded();
           })
           .catch(() => {})
@@ -433,7 +408,7 @@ export function startAsk(opts: AskOptions = {}): void {
     }
     include.addEventListener('change', () => {
       showIncluded();
-      void chrome.storage.local.set({ [INCLUDE_KEY]: include.checked }).catch(() => {});
+      void prefs().set(INCLUDE_KEY, include.checked).catch(() => {});
     });
     const foot = el('div', 'foot', input, includeLabel, el('div', 'actions', hint, askBtn));
     const pop = el('div', 'pop', head, body, foot);
@@ -478,7 +453,7 @@ export function startAsk(opts: AskOptions = {}): void {
           const r2 = pop.getBoundingClientRect();
           if (r2.left === r.left && r2.top === r.top) return; // a click, not a move
           savedPosition = { left: Math.round(r2.left), top: Math.round(r2.top) };
-          void chrome.storage.local.set({ [POSITION_KEY]: savedPosition }).catch(() => {});
+          void prefs().set(POSITION_KEY, savedPosition).catch(() => {});
         },
         { once: true },
       );
@@ -516,7 +491,7 @@ export function startAsk(opts: AskOptions = {}): void {
         ...(everything
           ? { text: region.text, context: region.context, images: region.images, ...(whole ? { whole: true, files: pageFiles ?? [] } : {}) }
           : { text: '', context: '', images: [], screenshotOnly: true, ...(whole ? { whole: true } : {}) }),
-        page: { title: document.title, url: location.href },
+        page: backend.page?.() ?? { title: document.title, url: location.href },
       };
       // Show the answer as it is written, redrawn at most once a frame.
       let latest = '';
@@ -528,7 +503,7 @@ export function startAsk(opts: AskOptions = {}): void {
         answerEl.className = 'a';
         answerEl.replaceChildren(renderAnswer(answerSoFar(latest)));
       };
-      const { done, cancel } = askStreaming(msg, (soFar) => {
+      const { done, cancel } = backend.ask(msg, (soFar) => {
         latest = soFar;
         if (!queued) {
           queued = true;
@@ -571,12 +546,18 @@ export function startAsk(opts: AskOptions = {}): void {
     if (whole?.send) void ask();
   }
 
-  chrome.runtime.onMessage.addListener((msg: AskMessage) => {
-    if (msg?.type !== 'pluset:ask:start') return false;
-    void (async () => {
-      if (msg.tabId !== undefined && opts.tabId && (await opts.tabId()) !== msg.tabId) return;
-      void select();
-    })();
-    return false;
-  });
+  backend.onStart?.(() => void select());
+
+  return {
+    select: () => void select(),
+    showButton(on) {
+      buttonOn = on;
+      showLaunch();
+    },
+    dispose() {
+      closePopup();
+      off = true;
+      host.remove();
+    },
+  };
 }

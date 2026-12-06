@@ -6,7 +6,7 @@ import './styles.css';
 // Storage first: everything below keeps its data in the vault through it.
 import '../core/extensionStore';
 
-import { startAsk } from '../ask/overlay';
+import { startAsk } from '../ask/chromeBackend';
 import { ensureMigrated } from '../core/migrate';
 import { adapterFor, choosableAdapters } from '../sources';
 import { openAddFiles } from './addFilesPanel';

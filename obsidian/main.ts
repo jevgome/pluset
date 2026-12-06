@@ -9,6 +9,8 @@ import { Platform, Plugin, type TAbstractFile } from 'obsidian';
 import { prefWatchers, usePrefs, type Prefs } from '../src/core/prefs';
 import { useDataStore } from '../src/core/store';
 import { SETTINGS_KEY } from '../src/ai/enabled';
+import { startAskWith, type AskHandle } from '../src/ask/overlay';
+import { obsidianAskBackend } from './ask';
 import { usePyodideFiles } from './engineWorker';
 import { stopHelper } from './helperLink';
 import { adapterStore, DATA_DIR } from './vaultStore';
@@ -17,6 +19,7 @@ import { PlusetView, VIEW_TYPE } from './view';
 export default class PlusetPlugin extends Plugin {
   private refreshSoon: number | null = null;
   private notesSoon: number | null = null;
+  private ask: AskHandle | null = null;
 
   override async onload() {
     useDataStore(adapterStore(this.app.vault.adapter));
@@ -38,7 +41,14 @@ export default class PlusetPlugin extends Plugin {
       if (file.path === DATA_DIR || file.path.startsWith(`${DATA_DIR}/`)) this.refreshViewsSoon();
       else if (!file.path.startsWith(`${this.app.vault.configDir}/`)) this.syncNotesSoon();
     };
+    // Ask about part of the screen: its button shows while Pluset is the tab in front; the command
+    // (give it a hotkey in Settings → Hotkeys) works anywhere, notes included.
+    this.addCommand({ id: 'ask', name: 'Ask about part of the screen', callback: () => this.ask?.select() });
     this.app.workspace.onLayoutReady(() => {
+      this.ask = startAskWith(obsidianAskBackend(this.app), { files: false });
+      const showAsk = () => this.ask?.showButton(this.app.workspace.getActiveViewOfType(PlusetView) !== null);
+      showAsk();
+      this.registerEvent(this.app.workspace.on('active-leaf-change', showAsk));
       this.registerEvent(this.app.vault.on('create', changed));
       this.registerEvent(this.app.vault.on('modify', changed));
       this.registerEvent(this.app.vault.on('delete', changed));
@@ -50,6 +60,8 @@ export default class PlusetPlugin extends Plugin {
     if (this.refreshSoon !== null) window.clearTimeout(this.refreshSoon);
     if (this.notesSoon !== null) window.clearTimeout(this.notesSoon);
     stopHelper();
+    this.ask?.dispose();
+    this.ask = null;
   }
 
   /** Settings for this device only, in Obsidian's per-device storage: never synced with the vault. */

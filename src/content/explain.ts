@@ -11,7 +11,7 @@
 import type { ExplainItem } from '../explain/items';
 import type { ChallengeRef, ExplainRequest, ItemsResponse, SectionRef, SolveResponse, SolvedLevel } from '../explain/messages';
 import { MATH_CONTAINERS, mathSource, mathText } from '../ask/dom';
-import { startAsk } from '../ask/overlay';
+import { startAsk } from '../ask/chromeBackend';
 
 // ---------- page helpers ----------
 

@@ -5,7 +5,7 @@
 // src/ask/service.ts), after setting `plusetAskOptions`: there it has no button, and asks about
 // the page's text and a screenshot, not attached files.
 
-import { startAsk, type AskOptions } from '../ask/overlay';
+import { startAsk, type ChromeAskOptions as AskOptions } from '../ask/chromeBackend';
 
 const w = window as unknown as { plusetAsk?: boolean; plusetAskOptions?: AskOptions };
 if (window === window.top && !w.plusetAsk) {
