@@ -4,12 +4,33 @@
 // (a 4-byte length, then JSON), which tells it the helper's address and token. Requests go
 // through Node, so Obsidian's page origin and CORS don't come into it.
 
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { request } from 'node:http';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+// Node's modules exist only in Obsidian on a computer: they're loaded when first needed, never on
+// a phone, where there's no helper (AI goes through the Claude API there).
+
+import type { ChildProcess } from 'node:child_process';
+import { Platform } from 'obsidian';
 import { AiError } from '../src/ai/provider';
+
+declare const require: (id: string) => unknown;
+type Node = {
+  cp: typeof import('node:child_process');
+  fs: typeof import('node:fs');
+  http: typeof import('node:http');
+  os: typeof import('node:os');
+  path: typeof import('node:path');
+};
+let nodeModules: Node | null = null;
+/** Node's modules, on a computer. */
+function node(): Node {
+  nodeModules ??= {
+    cp: require('node:child_process') as Node['cp'],
+    fs: require('node:fs') as Node['fs'],
+    http: require('node:http') as Node['http'],
+    os: require('node:os') as Node['os'],
+    path: require('node:path') as Node['path'],
+  };
+  return nodeModules;
+}
 
 export const NATIVE_HOST = 'com.pluset.helper';
 export const DEFAULT_HELPER_URL = 'http://localhost:48230';
@@ -30,6 +51,9 @@ export interface ManualHelper {
 
 /** Where "npm run helper:install" put the launcher's registration, per system. */
 function registrations(): string[] {
+  const { os, path } = node();
+  const join = path.join;
+  const homedir = os.homedir;
   const file = `${NATIVE_HOST}.json`;
   if (process.platform === 'win32') return [join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'Pluset', file)];
   const browsers =
@@ -41,6 +65,7 @@ function registrations(): string[] {
 
 /** The launcher Chrome would run to start the helper, or null if it isn't set up here. */
 export function findLauncher(): string | null {
+  const { existsSync, readFileSync } = node().fs;
   for (const f of registrations()) {
     try {
       const path = (JSON.parse(readFileSync(f, 'utf8')) as { path?: string }).path;
@@ -60,6 +85,8 @@ let latest: HelperAccess | null = null;
 /** Starts the helper (once; again if it stopped), and says where it is. */
 function connect(): Promise<NativeResult> {
   starting ??= new Promise<NativeResult>((resolve) => {
+    if (!Platform.isDesktopApp) return resolve({ error: 'the helper runs only on a computer' });
+    const { spawn } = node().cp;
     const launcher = findLauncher();
     if (!launcher) {
       starting = null;
@@ -139,6 +166,7 @@ export async function helperAccess(manual: ManualHelper): Promise<HelperAccess> 
   if (token) return { url: (manual.helperUrl || DEFAULT_HELPER_URL).replace(/\/+$/, ''), token };
   const native = await nativeHelper();
   if ('url' in native) return native;
+  if (!Platform.isDesktopApp) throw new AiError('network', 'Claude Code works through the Pluset helper on a computer. On this phone or tablet, choose “Claude API” in AI settings and add an API key.');
   throw new AiError(
     'network',
     `The Pluset helper isn’t available (${native.error}). On this computer, run "npm run helper:install" in the Pluset project folder once (it needs Chrome with the Pluset extension), then ${HELPER_RESTART}. Or choose “Claude API” in AI settings.`,
@@ -154,7 +182,7 @@ export const helperFetch: typeof fetch = (input, init = {}) =>
     if (signal?.aborted) return reject(aborted());
     const headers: Record<string, string> = {};
     new Headers(init.headers).forEach((v, k) => (headers[k] = v));
-    const req = request(url, { method: init.method ?? 'GET', headers }, (res) => {
+    const req = node().http.request(url, { method: init.method ?? 'GET', headers }, (res) => {
       let controller!: ReadableStreamDefaultController<Uint8Array>;
       const body = new ReadableStream<Uint8Array>({
         start: (c) => void (controller = c),

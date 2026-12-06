@@ -1,7 +1,12 @@
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// The obsidian package has types only; on a computer the plugin may use Node's modules.
+vi.mock('obsidian', () => ({ Platform: { isDesktopApp: true } }));
+(globalThis as { require?: unknown }).require ??= createRequire(import.meta.url);
 
 // A home folder with the helper registered as "npm run helper:install" does on Linux, so the
 // plugin finds the launcher, starts the real helper with it, and reaches it through Node.

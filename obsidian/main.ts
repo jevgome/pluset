@@ -1,13 +1,14 @@
-// Pluset in Obsidian: your classes, read from Pluset's folder in this vault (which the Pluset
-// browser extension fills from zyBooks and HuskyCT, through its helper).
+// Pluset in Obsidian, on a computer or a phone: your classes, read from Pluset's folder in this
+// vault (which the Pluset browser extension fills from zyBooks and HuskyCT, through its helper).
 
 // The extension's styles, scoped to the view at build time (vite.obsidian.config.ts), with KaTeX's.
 import 'katex/dist/katex.min.css';
 import '../src/app/styles.css';
 
-import { Plugin, type TAbstractFile } from 'obsidian';
+import { Platform, Plugin, type TAbstractFile } from 'obsidian';
 import { prefWatchers, usePrefs, type Prefs } from '../src/core/prefs';
 import { useDataStore } from '../src/core/store';
+import { SETTINGS_KEY } from '../src/ai/enabled';
 import { usePyodideFiles } from './engineWorker';
 import { stopHelper } from './helperLink';
 import { adapterStore, DATA_DIR } from './vaultStore';
@@ -19,7 +20,10 @@ export default class PlusetPlugin extends Plugin {
 
   override async onload() {
     useDataStore(adapterStore(this.app.vault.adapter));
-    usePrefs(this.devicePrefs());
+    const prefs = this.devicePrefs();
+    usePrefs(prefs);
+    // On a phone or tablet there's no helper for Claude Code: AI starts out on the Claude API there.
+    if (!Platform.isDesktopApp && !(await prefs.get(SETTINGS_KEY))) await prefs.set(SETTINGS_KEY, { provider: 'anthropic' });
     // Python for practice problems: Pyodide's files sit in the plugin's folder (plugin:install copies them).
     const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
     usePyodideFiles((name) => this.app.vault.adapter.readBinary(`${dir}/pyodide/${name}`));

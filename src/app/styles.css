@@ -40,7 +40,15 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 /* AI turned off ("None" in AI settings): every AI feature is hidden. */
 .ai-off .ai-only { display: none !important; }
 
-.layout { display: grid; grid-template-columns: 320px 1fr; height: 100vh; }
+/* Pluset's own width decides the layout (a phone, or a narrow pane in Obsidian), not the window's. */
+.pluset-shell { container-type: inline-size; }
+.layout {
+  position: relative; display: grid; height: 100vh;
+  grid-template-columns: var(--sidebar-width, 320px) 1fr; grid-template-areas: 'side main';
+}
+.sidebar { grid-area: side; }
+.viewer { grid-area: main; min-height: 0; }
+.topbar, .scrim { display: none; }
 
 .sidebar {
   display: flex; flex-direction: column; gap: 12px;
@@ -237,11 +245,34 @@ button.library__delete:not(:disabled):active { box-shadow: none; }
 .zy-muted { color: var(--muted); font-size: 0.85rem; }
 .zy-embed-note { color: var(--muted); font-style: italic; font-size: 0.9rem; }
 
-@media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; height: auto; }
-  .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
-  .viewer { --viewer-top: 16px; padding: var(--viewer-top) 16px 16px; }
+/* Narrow: the viewer gets the whole width, and the sidebar slides in over it from a top bar. */
+@container (max-width: 700px) {
+  .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'top' 'main'; }
+  .topbar {
+    grid-area: top; display: flex; align-items: center; gap: 10px; min-width: 0;
+    padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .topbar__menu { flex: none; }
+  .topbar__title { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar {
+    position: absolute; top: 0; bottom: 0; left: 0; z-index: 20; width: min(360px, 88%);
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s;
+    box-shadow: 0 0 24px rgb(0 0 0 / 0.25);
+  }
+  .layout.is-menu-open .sidebar { transform: none; visibility: visible; }
+  .scrim:not([hidden]) { display: block; position: absolute; inset: 0; z-index: 10; background: rgb(0 0 0 / 0.35); }
+  .viewer { --viewer-top: 16px; padding: var(--viewer-top) 14px 48px; }
   .zy-match { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+
+/* Touch screens: controls big enough for a finger. */
+@media (pointer: coarse) {
+  .pluset-shell button:not(.link-button), .pluset-shell select { min-height: 40px; }
+  .library__open { padding-top: 8px; padding-bottom: 8px; }
+  .library__delete { min-width: 40px; }
+  .pluset-shell input[type='checkbox'] { width: 20px; height: 20px; }
 }
 
 /* ---------- Practice panel ---------- */

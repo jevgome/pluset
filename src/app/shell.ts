@@ -57,7 +57,12 @@ export interface Shell {
 }
 
 const LAYOUT = `
+<div class="pluset-shell">
 <div class="layout">
+  <header class="topbar">
+    <button data-id="menu" type="button" class="secondary topbar__menu" aria-expanded="false">☰ Library</button>
+    <span data-id="topbar-title" class="topbar__title"></span>
+  </header>
   <aside class="sidebar">
     <h1 class="brand">Pluset <span class="brand__sub">study tools</span></h1>
     <section class="panel">
@@ -115,7 +120,12 @@ const LAYOUT = `
   <main data-id="viewer" class="viewer">
     <div class="empty"><h2>Nothing open yet</h2><p>Loading…</p></div>
   </main>
+  <div data-id="scrim" class="scrim" hidden></div>
+</div>
 </div>`;
+
+/** Narrower than this (Pluset's own width: a phone, or a narrow pane), the sidebar is a drawer. */
+const NARROW = 700;
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -144,6 +154,24 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   const libraryPanel = $('library-panel');
   const libraryEl = $('library');
   const viewer = $('viewer');
+  // Classes go on the shell's own element: in Obsidian, `root` carries the class every style is scoped to.
+  const shellEl = root.querySelector<HTMLElement>('.pluset-shell')!;
+
+  /* ---------- Narrow screens: the sidebar as a drawer ---------- */
+
+  const layout = root.querySelector<HTMLElement>('.layout')!;
+  const menuBtn = $<HTMLButtonElement>('menu');
+  const scrim = $('scrim');
+  const topTitle = $('topbar-title');
+  const narrow = () => root.clientWidth > 0 && root.clientWidth <= NARROW;
+  function setMenu(open: boolean) {
+    layout.classList.toggle('is-menu-open', open);
+    menuBtn.setAttribute('aria-expanded', String(open));
+    scrim.hidden = !open;
+  }
+  menuBtn.addEventListener('click', () => setMenu(!layout.classList.contains('is-menu-open')), on);
+  scrim.addEventListener('click', () => setMenu(false), on);
+  root.addEventListener('keydown', (e) => e.key === 'Escape' && layout.classList.contains('is-menu-open') && setMenu(false), on);
   const orderSelect = $<HTMLSelectElement>('order');
   const startPracticeBtn = $<HTMLButtonElement>('start-practice');
   const includeAiBox = $<HTMLInputElement>('include-ai');
@@ -191,6 +219,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
 
   /** A fresh panel in the viewer (closing whatever was open there). */
   function viewerPanel(): HTMLElement {
+    setMenu(false);
+    topTitle.textContent = space?.name ?? '';
     openUnit = null;
     positionKey = null;
     viewer.scrollTop = 0;
@@ -200,6 +230,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   }
 
   function showEmpty() {
+    topTitle.textContent = space?.name ?? '';
+    // On a narrow screen, nothing to read yet: the library is where to go.
+    if (narrow()) setMenu(true);
     openUnit = null;
     positionKey = null;
     const hint = space
@@ -633,6 +666,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   let opening = 0;
   async function openSection(m: UnitMeta) {
     const ticket = ++opening;
+    setMenu(false);
     const t0 = performance.now();
     let t1 = t0;
     let t2 = t0;
@@ -684,6 +718,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       startPager(parts[0]!, viewer);
       positionKey = key;
       markOpen();
+      topTitle.textContent = titleAddsToLabel(m.unit, m.title) ? `${m.unit} ${m.title}` : m.unit;
       const t3 = performance.now();
       console.debug(`Pluset: opened ${m.unit} in ${Math.round(t3 - t0)} ms (read ${Math.round(t1 - t0)}, lay out ${Math.round(t2 - t1)}, images ${Math.round(t3 - t2)}: ${visible.length} on screen)`);
     } catch (e) {
@@ -774,7 +809,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     void ai.mountSettings($('ai-settings'));
     // "None" in AI settings hides every AI feature; an AI panel open in the viewer gives way to the last item read.
     ai.watchEnabled((isOn) => {
-      root.classList.toggle('ai-off', !isOn);
+      shellEl.classList.toggle('ai-off', !isOn);
       if (!isOn && viewer.querySelector(':scope > .ai-only')) void showLastOpen();
     });
   }

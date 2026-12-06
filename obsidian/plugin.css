@@ -22,9 +22,11 @@
   color: var(--text);
 }
 
-.pluset-view .layout { height: 100%; grid-template-columns: minmax(220px, 300px) 1fr; }
+.pluset-view { --sidebar-width: minmax(220px, 300px); }
+.pluset-view .layout { height: 100%; }
 .pluset-view .viewer { height: 100%; }
 .pluset-view .class-select { width: 100%; }
 /* Obsidian gives buttons a fixed height; Pluset's wrap their text. */
 .pluset-view button { height: auto; box-shadow: none; }
 .pluset-view .library__book { word-break: normal; font-weight: 600; }
+.pluset-view .pluset-shell { height: 100%; }

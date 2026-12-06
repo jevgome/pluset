@@ -5,5 +5,5 @@
   "minAppVersion": "1.7.2",
   "description": "Your classes' material (zyBooks sections, slides, notes) and the study tools built from it, from the Pluset folder in this vault.",
   "author": "jevgome",
-  "isDesktopOnly": true
+  "isDesktopOnly": false
 }
