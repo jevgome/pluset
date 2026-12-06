@@ -22,6 +22,7 @@ export default class PlusetPlugin extends Plugin {
   private ask: AskHandle | null = null;
   private titleWatch: MutationObserver | null = null;
   private titleViewer: Element | null = null;
+  private placeTitle: () => void = () => {};
 
   override async onload() {
     useDataStore(adapterStore(this.app.vault.adapter));
@@ -51,6 +52,7 @@ export default class PlusetPlugin extends Plugin {
       this.showAsk();
       this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.showAsk()));
       this.registerEvent(this.app.workspace.on('layout-change', () => this.showAsk()));
+      this.registerEvent(this.app.workspace.on('resize', () => this.placeTitle()));
       this.registerEvent(this.app.vault.on('create', changed));
       this.registerEvent(this.app.vault.on('modify', changed));
       this.registerEvent(this.app.vault.on('delete', changed));
@@ -78,16 +80,29 @@ export default class PlusetPlugin extends Plugin {
     this.watchTitle(on ? view.contentEl.querySelector('.viewer') : null);
   }
 
-  /** Keeps the Ask button under the title of what's open in `viewer`, as items open and finish drawing. */
+  /**
+   * Keeps the Ask button just under the title of what's open in `viewer`, where the title sits with the
+   * page scrolled to the top, and fixed there on screen while the page scrolls. Placed again as items
+   * open and finish drawing, and when the tab changes size.
+   */
   private watchTitle(viewer: Element | null) {
     if (viewer === this.titleViewer) return;
     this.titleWatch?.disconnect();
     this.titleWatch = null;
     this.titleViewer = viewer;
     const place = () => {
-      const title = viewer?.querySelector('h1, h2');
-      this.ask?.putButton(title ? (title.closest('header') ?? title) : null);
+      const heading = viewer?.querySelector('h1, h2');
+      const title = heading ? (heading.closest('header') ?? heading) : null;
+      if (!viewer || !title) return this.ask?.placeButton(null);
+      // Room under the title for the button, so it doesn't cover the page's first lines at the top.
+      if (!(title instanceof HTMLElement)) return this.ask?.placeButton(null);
+      title.style.marginBottom = '50px';
+      const box = viewer.getBoundingClientRect();
+      const t = title.getBoundingClientRect();
+      const top = t.bottom + viewer.scrollTop + 8;
+      this.ask?.placeButton({ top: Math.min(top, box.bottom - 48), left: Math.max(t.left, box.left + 8) });
     };
+    this.placeTitle = place;
     place();
     if (viewer) {
       this.titleWatch = new MutationObserver(place);
