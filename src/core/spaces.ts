@@ -4,6 +4,7 @@
 
 import { readJson, writeJson } from './dataStore';
 import { paths } from './layout';
+import { prefs } from './prefs';
 import { dataStore, serializer } from './store';
 
 export interface SourceConfig<C = Record<string, unknown>> {
@@ -64,10 +65,9 @@ export const removeSpace = (id: string) => serialized(() => dataStore().remove(p
 const CURRENT_KEY = 'space:current';
 
 export async function getCurrentSpaceId(): Promise<string | null> {
-  const got = await chrome.storage.local.get(CURRENT_KEY);
-  const id = (got[CURRENT_KEY] as string | undefined) ?? null;
+  const id = (await prefs().get<string>(CURRENT_KEY)) ?? null;
   const spaces = await listSpaces();
   return spaces.some((s) => s.id === id) ? id : (spaces[0]?.id ?? null);
 }
 
-export const setCurrentSpaceId = (id: string | null) => (id ? chrome.storage.local.set({ [CURRENT_KEY]: id }) : chrome.storage.local.remove(CURRENT_KEY));
+export const setCurrentSpaceId = (id: string | null) => (id ? prefs().set(CURRENT_KEY, id) : prefs().remove(CURRENT_KEY));

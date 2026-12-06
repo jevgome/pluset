@@ -1,0 +1,30 @@
+/* Pluset in Obsidian. The extension's stylesheet (src/app/styles.css) is included too, every rule
+   scoped to .pluset-view at build time; this file fits it into Obsidian: the theme's colors,
+   and a layout that fills the tab instead of the window. */
+
+.pluset-view {
+  --bg: var(--background-primary);
+  --surface: var(--background-secondary);
+  --surface-2: var(--background-modifier-hover);
+  --text: var(--text-normal);
+  --muted: var(--text-muted);
+  --border: var(--background-modifier-border);
+  --accent: var(--interactive-accent);
+  --accent-text: var(--text-on-accent);
+  --ok: var(--color-green);
+  --error: var(--color-red);
+  --participation: var(--color-blue);
+  --challenge: var(--color-orange);
+  --animation: var(--color-purple);
+  padding: 0 !important;
+  overflow: hidden !important;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.pluset-view .layout { height: 100%; grid-template-columns: minmax(220px, 300px) 1fr; }
+.pluset-view .viewer { height: 100%; }
+.pluset-view .class-select { width: 100%; }
+/* Obsidian gives buttons a fixed height; Pluset's wrap their text. */
+.pluset-view button { height: auto; box-shadow: none; }
+.pluset-view .library__book { word-break: normal; font-weight: 600; }

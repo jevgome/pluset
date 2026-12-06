@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "vite.config.ts", "vite.content.config.ts"]
+  "include": ["src", "obsidian", "tests", "vite.config.ts", "vite.content.config.ts", "vite.obsidian.config.ts"]
 }

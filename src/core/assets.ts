@@ -109,8 +109,9 @@ export async function readyImages(imgs: HTMLImageElement[], maxWait = 400): Prom
 /**
  * Makes every <img> whose src is an "asset:" URL show the stored image, now and as
  * content is added later (one observer covers the viewer, summaries, practice...).
+ * Returns a function that stops watching.
  */
-export function watchAssetImages(root: Node = document.documentElement): void {
+export function watchAssetImages(root: Node = document.documentElement): () => void {
   const fix = (img: HTMLImageElement) => {
     const src = img.getAttribute('src');
     if (!isAssetUrl(src)) return;
@@ -125,10 +126,12 @@ export function watchAssetImages(root: Node = document.documentElement): void {
     else if (n instanceof Element || n instanceof DocumentFragment) n.querySelectorAll('img[src^="asset:"]').forEach((i) => fix(i as HTMLImageElement));
   };
   scan(root);
-  new MutationObserver((records) => {
+  const observer = new MutationObserver((records) => {
     for (const r of records) {
       if (r.type === 'attributes' && r.target instanceof HTMLImageElement) fix(r.target);
       r.addedNodes.forEach(scan);
     }
-  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+  });
+  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+  return () => observer.disconnect();
 }

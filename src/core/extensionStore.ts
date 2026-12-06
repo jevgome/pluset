@@ -1,9 +1,11 @@
-// The extension's storage: Pluset's folder in the Obsidian vault, through the helper. Imported for
-// its effect by every extension context that keeps data (the app page and the service worker).
+// The extension's storage: settings for this computer in chrome.storage, and Pluset's folder in the
+// Obsidian vault through the helper. Imported for its effect by every extension context that keeps
+// data (the app page and the service worker).
 
 import { helperAccess, type HelperAccess } from '../ai/helperLink';
 import { loadSettings } from '../ai/settings';
 import { helperStore } from './helperStore';
+import { chromePrefs, usePrefs } from './prefs';
 import { useDataStore } from './store';
 
 // Finding the helper means a message to the service worker (and reading AI settings, for a
@@ -29,3 +31,4 @@ export const vaultStore = helperStore(access, async (...args) => {
 });
 
 useDataStore(vaultStore);
+usePrefs(chromePrefs);

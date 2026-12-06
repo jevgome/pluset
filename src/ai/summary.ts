@@ -6,6 +6,7 @@
 
 import { readJson, writeJson } from '../core/dataStore';
 import { paths } from '../core/layout';
+import { prefs } from '../core/prefs';
 import type { Section } from '../core/model';
 import { sectionLabel } from '../core/model';
 import { dataStore, serializer } from '../core/store';
@@ -267,11 +268,10 @@ export const saveSummary = (s: StoredSummary) =>
 const DETAIL_KEY = 'summary:detail';
 
 export async function loadDetailPreference(): Promise<number> {
-  const got = await chrome.storage.local.get(DETAIL_KEY);
-  return detailLevel(Number(got[DETAIL_KEY] ?? MAX_DETAIL) || MAX_DETAIL).level;
+  return detailLevel(Number((await prefs().get(DETAIL_KEY)) ?? MAX_DETAIL) || MAX_DETAIL).level;
 }
 
-export const saveDetailPreference = (detail: number) => chrome.storage.local.set({ [DETAIL_KEY]: detail });
+export const saveDetailPreference = (detail: number) => prefs().set(DETAIL_KEY, detail);
 
 /** Removes every summary of a class. */
 export const deleteSpaceSummaries = (space: string) => serialized(() => dataStore().remove(paths.summariesDir(space)));
