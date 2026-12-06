@@ -15,8 +15,9 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, locateClaude, runClaude } from './claude.mjs';
 import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
+import { loadVaultConfig, setVault, vaultFiles } from './vault.mjs';
 
-export const VERSION = 7;
+export const VERSION = 8;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
@@ -93,7 +94,22 @@ export function createHelper({
   hasClaude = () => locateClaude() !== null,
   log = () => {},
   maxParallel = MAX_PARALLEL,
+  vaultConfigFile = join(homedir(), '.config', 'pluset', 'vault.json'),
+  vaultOptions = undefined,
 }) {
+  // Pluset's data folder in the Obsidian vault (helper/vault.mjs), once its path is set.
+  let vault = null;
+  let vaultAt = null;
+  const files = () => {
+    const config = loadVaultConfig(vaultConfigFile);
+    if (!config) return null;
+    if (config.local !== vaultAt) {
+      vaultAt = config.local;
+      vault = vaultFiles(config.local);
+    }
+    return vault;
+  };
+
   // Windows' fonts for the slides, set up on the first conversion (and reused after).
   let fontEnv = null;
   // One LibreOffice profile for every conversion (they run one at a time).
@@ -118,6 +134,51 @@ export function createHelper({
     else active--;
   };
 
+  async function vaultRoute(req, res, url) {
+    if (url.pathname === '/v1/vault') {
+      if (req.method === 'GET') return send(res, 200, { path: loadVaultConfig(vaultConfigFile)?.path ?? null });
+      if (req.method !== 'POST') return send(res, 405, { error: 'Use GET or POST.' });
+      const body = await readJson(req).catch(() => null);
+      const config = await setVault(vaultConfigFile, body?.path, vaultOptions);
+      log(`Vault set to ${config.path}`);
+      return send(res, 200, { path: config.path });
+    }
+    const [, , op, ...segments] = url.pathname.split('/');
+    let rel;
+    try {
+      rel = segments.filter((s, i) => s || i < segments.length - 1).map(decodeURIComponent).join('/');
+    } catch {
+      return send(res, 400, { error: 'Badly encoded path.' });
+    }
+    const store = files();
+    if (!store) return send(res, 409, { error: 'Pluset doesn’t know where your Obsidian vault is yet. Set it in Pluset’s settings.', kind: 'no_vault' });
+
+    if (op === 'list' && req.method === 'GET') return send(res, 200, { entries: await store.list(rel) });
+    if (op === 'json-dir' && req.method === 'GET') return send(res, 200, { entries: await store.readJsonDir(rel) });
+    if (op !== 'files') return send(res, 405, { error: 'Not allowed.' });
+    if (req.method === 'GET') {
+      const bytes = await store.read(rel);
+      if (!bytes) return send(res, 404, { error: 'No such file.', kind: 'missing' });
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+      return res.end(bytes);
+    }
+    if (req.method === 'PUT') {
+      let bytes;
+      try {
+        bytes = await readBody(req);
+      } catch (e) {
+        return send(res, 413, { error: e.message });
+      }
+      await store.write(rel, bytes);
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === 'DELETE') {
+      await store.remove(rel);
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: 'Use GET, PUT or DELETE.' });
+  }
+
   return createServer(async (req, res) => {
     // Only the extension may call us: browsers attach an Origin to cross-site requests,
     // and web pages can't be allowed to trigger runs on your plan.
@@ -130,7 +191,16 @@ export function createHelper({
       // fonts: slides are drawn with the Windows fonts they use, when there are any (2: since version 7,
       // when that was made reliable; version 6 reported true).
       // claude: whether Claude Code is installed (looked for each time, in case it was installed meanwhile).
-      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: 2, claude: hasClaude() });
+      // vault: the data folder can be read and written (/v1/vault, /v1/files, /v1/list, /v1/json-dir).
+      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: 2, claude: hasClaude(), vault: true });
+    }
+    if (url.pathname === '/v1/vault' || /^\/v1\/(files|list|json-dir)(\/|$)/.test(url.pathname)) {
+      try {
+        return await vaultRoute(req, res, url);
+      } catch (e) {
+        if (!res.headersSent) send(res, e?.status ?? 500, { error: e?.status ? e.message : `Couldn’t use the vault folder: ${e?.message ?? e}` });
+        return;
+      }
     }
     // /v1/convert: a PowerPoint file (raw bytes) in, the same slides as a PDF out.
     if (req.method === 'POST' && url.pathname === '/v1/convert') {
