@@ -1,3 +1,5 @@
+// Storage first: captures from zyBooks pages go into the vault through it.
+import './core/extensionStore';
 import { registerHelperLink } from './ai/helperLink';
 import { registerAskService } from './ask/service';
 import { registerExplainService } from './explain/service';

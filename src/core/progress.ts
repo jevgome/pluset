@@ -2,6 +2,10 @@
 // logic for practice sessions. An "item" is one level of one challenge activity:
 // key = "<unit>:<content resource id>:<level index>" (or an AI problem's key).
 
+import { readJson, writeJson } from './dataStore';
+import { paths } from './layout';
+import { dataStore, serializer } from './store';
+
 export interface ItemStats {
   /** Problem instances the student checked at least once. */
   attempts: number;
@@ -72,31 +76,25 @@ export function orderItems<T extends { key: string }>(
   return shuffled.sort((a, b) => weakness(progress[b.key]) - weakness(progress[a.key]));
 }
 
-/* ---------- storage ---------- */
-
-const storageKey = (space: string) => `progress:${space}`;
+/* ---------- storage: classes/<class>/progress.json ---------- */
 
 export async function loadProgress(space: string): Promise<ProgressMap> {
-  const key = storageKey(space);
-  const got = await chrome.storage.local.get(key);
-  return (got[key] as ProgressMap | undefined) ?? {};
+  return (await readJson<ProgressMap>(dataStore(), paths.progress(space))) ?? {};
 }
 
 // Serialize writes so quick successive outcomes don't overwrite each other.
-let writeChain: Promise<unknown> = Promise.resolve();
+const serialized = serializer();
 
 export function recordOutcome(space: string, key: string, o: OutcomeLike): Promise<void> {
   if (!o.attempted) return Promise.resolve();
-  const write = writeChain.then(async () => {
+  return serialized(async () => {
     const progress = await loadProgress(space);
     const next = applyOutcome(progress[key], o, Date.now());
     if (next) progress[key] = next;
-    await chrome.storage.local.set({ [storageKey(space)]: progress });
+    await writeJson(dataStore(), paths.progress(space), progress);
   });
-  writeChain = write.catch(() => {});
-  return write;
 }
 
 export async function clearProgress(space: string): Promise<void> {
-  await chrome.storage.local.remove(storageKey(space));
+  await dataStore().remove(paths.progress(space));
 }

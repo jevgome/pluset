@@ -2,7 +2,10 @@
 // dense, mostly-equations reference (with each equation's assumptions and special
 // cases) meant to fit on two printed pages. Saved locally so they can be reopened.
 
+import { writeJson } from '../core/dataStore';
+import { paths } from '../core/layout';
 import type { Section } from '../core/model';
+import { dataStore } from '../core/store';
 import { buildBookContext, estimateTokens } from './context';
 import { AiError, costOf, type AiProvider, type ContentPart, type Usage } from './provider';
 import { modelInfo, type AiSettings } from './settings';
@@ -220,28 +223,17 @@ export function cleanSheet(data: unknown): CheatSheetContent {
   };
 }
 
-/* ---------- Storage ---------- */
-
-const KEY = 'cheatsheets';
+/* ---------- Storage: classes/<class>/cheatsheets/<id>.json ---------- */
 
 /** The class's cheat sheets, newest first. */
 export async function listCheatSheets(space: string): Promise<StoredCheatSheet[]> {
-  const got = await chrome.storage.local.get(KEY);
-  return ((got[KEY] as StoredCheatSheet[] | undefined) ?? [])
-    .filter((s) => s.space === space)
+  return (await dataStore().readJsonDir(paths.cheatSheetsDir(space)))
+    .map((f) => f.data as StoredCheatSheet)
+    .filter((s) => typeof s?.id === 'string' && typeof s.createdAt === 'string')
+    .map((s) => ({ ...s, space }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-let chain: Promise<unknown> = Promise.resolve();
-function update(fn: (list: StoredCheatSheet[]) => StoredCheatSheet[]): Promise<void> {
-  const next = chain.then(async () => {
-    const got = await chrome.storage.local.get(KEY);
-    await chrome.storage.local.set({ [KEY]: fn((got[KEY] as StoredCheatSheet[] | undefined) ?? []) });
-  });
-  chain = next.catch(() => {});
-  return next;
-}
-
-export const saveCheatSheet = (s: StoredCheatSheet) => update((list) => [...list.filter((x) => x.id !== s.id), s]);
-export const deleteCheatSheet = (id: string) => update((list) => list.filter((x) => x.id !== id));
-export const deleteSpaceCheatSheets = (space: string) => update((list) => list.filter((x) => x.space !== space));
+export const saveCheatSheet = (s: StoredCheatSheet) => writeJson(dataStore(), paths.cheatSheet(s.space, s.id), s);
+export const deleteCheatSheet = (s: Pick<StoredCheatSheet, 'space' | 'id'>) => dataStore().remove(paths.cheatSheet(s.space, s.id));
+export const deleteSpaceCheatSheets = (space: string) => dataStore().remove(paths.cheatSheetsDir(space));

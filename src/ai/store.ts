@@ -1,6 +1,9 @@
 // Generated problems, stored locally per class (space) and unit so they can be
 // practiced again without paying to regenerate them.
 
+import { readJson, writeJson } from '../core/dataStore';
+import { paths } from '../core/layout';
+import { dataStore, serializer } from '../core/store';
 import type { AiProblem, ProblemReview } from './schema';
 
 export interface StoredAiProblem {
@@ -16,45 +19,39 @@ export interface StoredAiProblem {
   review: ProblemReview | null;
 }
 
-type SpaceStore = Record<string, StoredAiProblem[]>;
-
-const key = (space: string) => `ai:problems:${space}`;
-
-async function loadSpace(space: string): Promise<SpaceStore> {
-  const got = await chrome.storage.local.get(key(space));
-  return (got[key(space)] as SpaceStore | undefined) ?? {};
-}
+// Stored per unit: classes/<class>/problems/<unit>.json, a list of that unit's problems.
 
 export async function listAiProblems(space: string, sections?: string[]): Promise<StoredAiProblem[]> {
-  const store = await loadSpace(space);
-  const labels = sections ?? Object.keys(store);
-  return labels.flatMap((s) => store[s] ?? []);
+  const store = dataStore();
+  const lists = sections
+    ? await Promise.all(sections.map((s) => readJson<StoredAiProblem[]>(store, paths.problems(space, s))))
+    : (await store.readJsonDir(paths.problemsDir(space))).map((f) => f.data as StoredAiProblem[]);
+  return lists.flatMap((l) => (Array.isArray(l) ? l : [])).map((p) => ({ ...p, space }));
 }
 
-let chain: Promise<unknown> = Promise.resolve();
-function serialized<T>(fn: () => Promise<T>): Promise<T> {
-  const next = chain.then(fn);
-  chain = next.catch(() => {});
-  return next;
-}
+const serialized = serializer();
 
 export function addAiProblems(space: string, problems: StoredAiProblem[]): Promise<void> {
   return serialized(async () => {
-    const store = await loadSpace(space);
-    for (const p of problems) (store[p.section] ??= []).push(p);
-    await chrome.storage.local.set({ [key(space)]: store });
+    const bySection = new Map<string, StoredAiProblem[]>();
+    for (const p of problems) bySection.set(p.section, [...(bySection.get(p.section) ?? []), p]);
+    for (const [section, added] of bySection) {
+      const list = (await readJson<StoredAiProblem[]>(dataStore(), paths.problems(space, section))) ?? [];
+      await writeJson(dataStore(), paths.problems(space, section), [...list, ...added]);
+    }
   });
 }
 
 export function deleteAiProblem(space: string, section: string, id: string): Promise<void> {
   return serialized(async () => {
-    const store = await loadSpace(space);
-    store[section] = (store[section] ?? []).filter((p) => p.id !== id);
-    await chrome.storage.local.set({ [key(space)]: store });
+    const list = (await readJson<StoredAiProblem[]>(dataStore(), paths.problems(space, section))) ?? [];
+    const kept = list.filter((p) => p.id !== id);
+    if (kept.length) await writeJson(dataStore(), paths.problems(space, section), kept);
+    else await dataStore().remove(paths.problems(space, section));
   });
 }
 
 export const newProblemId = () => crypto.randomUUID();
 
 /** Removes every generated problem of a class. */
-export const deleteSpaceProblems = (space: string) => chrome.storage.local.remove(key(space));
+export const deleteSpaceProblems = (space: string) => serialized(() => dataStore().remove(paths.problemsDir(space)));

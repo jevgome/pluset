@@ -1,8 +1,8 @@
 // Where each kind of data goes in Pluset's data folder (<vault>/Pluset/):
 //
 //   classes/<class>/class.json                 the class: name, sources
-//   classes/<class>/units/<unit>.meta.json     a unit's listing details (small, read to list units)
-//   classes/<class>/units/<unit>.json          the unit's content
+//   classes/<class>/units/<unit>.json          a unit's listing details (small, read to list units)
+//   classes/<class>/content/<unit>.json        the unit's content
 //   classes/<class>/assets/<id>.<ext>          its images (slides, figures)
 //   classes/<class>/progress.json              practice history
 //   classes/<class>/problems/<unit>.json       generated problems, per unit
@@ -48,16 +48,16 @@ export function decodeName(name: string): string {
 
 const cls = (space: string) => `classes/${encodeName(space)}`;
 
-/** A unit's file name stem: a label ending in ".meta" gets its dot encoded, so unit "x.meta" can't clash with unit "x"'s meta file. */
-const unitName = (unit: string) => encodeName(unit).replace(/\.(meta)$/i, '%2E$1');
+const unitName = encodeName;
 
 export const paths = {
   classes: 'classes',
   classDir: cls,
   classFile: (space: string) => `${cls(space)}/class.json`,
   unitsDir: (space: string) => `${cls(space)}/units`,
-  unitMeta: (space: string, unit: string) => `${cls(space)}/units/${unitName(unit)}.meta.json`,
-  unitContent: (space: string, unit: string) => `${cls(space)}/units/${unitName(unit)}.json`,
+  unitMeta: (space: string, unit: string) => `${cls(space)}/units/${unitName(unit)}.json`,
+  contentDir: (space: string) => `${cls(space)}/content`,
+  unitContent: (space: string, unit: string) => `${cls(space)}/content/${unitName(unit)}.json`,
   assetsDir: (space: string) => `${cls(space)}/assets`,
   asset: (space: string, file: string) => `${cls(space)}/assets/${encodeName(file)}`,
   progress: (space: string) => `${cls(space)}/progress.json`,
@@ -69,9 +69,7 @@ export const paths = {
   cheatSheet: (space: string, id: string) => `${cls(space)}/cheatsheets/${encodeName(id)}.json`,
 };
 
-/** The unit label a units/ file name belongs to, and whether it's the meta file; null for other files. */
-export function unitFromFile(name: string): { unit: string; meta: boolean } | null {
-  if (name.endsWith('.meta.json')) return { unit: decodeName(name.slice(0, -'.meta.json'.length)), meta: true };
-  if (name.endsWith('.json')) return { unit: decodeName(name.slice(0, -'.json'.length)), meta: false };
-  return null;
+/** The label a per-unit file (units/, content/, problems/, summaries/) belongs to; null for other files. */
+export function labelFromFile(name: string): string | null {
+  return name.endsWith('.json') ? decodeName(name.slice(0, -'.json'.length)) : null;
 }

@@ -1,5 +1,7 @@
 import 'katex/dist/katex.min.css';
 import './styles.css';
+// Storage first: everything below keeps its data in the vault through it.
+import '../core/extensionStore';
 
 import { listAiProblems } from '../ai/store';
 import { readyImages, watchAssetImages } from '../core/assets';
@@ -22,6 +24,7 @@ import { startPager } from './pager';
 import { h, renderSection } from './render';
 import { runSession } from './session';
 import { runSummaries } from './summaryPanel';
+import { ensureVault } from './vaultSetup';
 
 const $ = <T extends HTMLElement>(id: string) => {
   const el = document.getElementById(id);
@@ -569,6 +572,8 @@ void (async () => {
     viewer.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `Couldn’t update your saved data: ${errorMessage(e)}`));
     return;
   }
+  await ensureVault(viewer);
+  viewer.replaceChildren();
   await refreshClasses();
   await refreshLibrary();
   await showLastOpen();

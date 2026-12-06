@@ -4,8 +4,11 @@
 // figures are shown where they help, with what to notice in each. One request per
 // section, saved locally.
 
+import { readJson, writeJson } from '../core/dataStore';
+import { paths } from '../core/layout';
 import type { Section } from '../core/model';
 import { sectionLabel } from '../core/model';
+import { dataStore, serializer } from '../core/store';
 import { buildBookContext, estimateTokens } from './context';
 import { bookContent, findImage } from './generate';
 import { AiError, costOf, type AiProvider, type Usage } from './provider';
@@ -237,34 +240,30 @@ export function cleanSummary(data: unknown, section: string, fallbackTitle: stri
   return { section, title: str(d.title) || fallbackTitle, overview: str(d.overview), blocks, key_points: strs(d.key_points) };
 }
 
-/* ---------- Storage (per book, keyed by section label) ---------- */
+/* ---------- Storage: classes/<class>/summaries/<unit>.json, that unit's summaries by summaryKey ---------- */
 
-const key = (space: string) => `ai:summaries:${space}`;
+type UnitSummaries = Record<string, StoredSummary>;
 
+/** Every summary of the class, keyed by summaryKey. */
 export async function loadSummaries(space: string): Promise<Record<string, StoredSummary>> {
-  const got = await chrome.storage.local.get(key(space));
-  return (got[key(space)] as Record<string, StoredSummary> | undefined) ?? {};
+  const files = await dataStore().readJsonDir(paths.summariesDir(space));
+  return Object.assign({}, ...files.map((f) => (f.data && typeof f.data === 'object' ? (f.data as UnitSummaries) : {})));
 }
 
-let chain: Promise<unknown> = Promise.resolve();
-function update(space: string, fn: (all: Record<string, StoredSummary>) => void): Promise<void> {
-  const next = chain.then(async () => {
-    const all = await loadSummaries(space);
-    fn(all);
-    await chrome.storage.local.set({ [key(space)]: all });
-  });
-  chain = next.catch(() => {});
-  return next;
-}
+const serialized = serializer();
 
 /** Storage key of a section's summary at a detail level (complete notes keep the plain label, as before levels existed). */
 export const summaryKey = (section: string, detail: number) => (detail >= MAX_DETAIL ? section : `${section}@${detail}`);
 
 export const saveSummary = (s: StoredSummary) =>
-  update(s.space, (all) => {
+  serialized(async () => {
+    const path = paths.summaries(s.space, s.summary.section);
+    const all = (await readJson<UnitSummaries>(dataStore(), path)) ?? {};
     all[summaryKey(s.summary.section, s.detail ?? MAX_DETAIL)] = s;
+    await writeJson(dataStore(), path, all);
   });
 
+// The detail level last chosen: a setting of this computer, not part of the vault.
 const DETAIL_KEY = 'summary:detail';
 
 export async function loadDetailPreference(): Promise<number> {
@@ -275,4 +274,4 @@ export async function loadDetailPreference(): Promise<number> {
 export const saveDetailPreference = (detail: number) => chrome.storage.local.set({ [DETAIL_KEY]: detail });
 
 /** Removes every summary of a class. */
-export const deleteSpaceSummaries = (space: string) => chrome.storage.local.remove(key(space));
+export const deleteSpaceSummaries = (space: string) => serialized(() => dataStore().remove(paths.summariesDir(space)));

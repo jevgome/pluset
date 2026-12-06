@@ -100,7 +100,7 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
         open.addEventListener('click', () => void showSheet(output, s));
         const del = h('button', { type: 'button', class: 'library__delete', title: 'Delete', 'aria-label': `Delete ${s.sheet.title}` }, '×');
         del.addEventListener('click', async () => {
-          await deleteCheatSheet(s.id);
+          await deleteCheatSheet(s);
           if (output.dataset.sheet === s.id) output.replaceChildren();
           await refreshSaved();
         });

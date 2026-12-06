@@ -1,5 +1,10 @@
 // Classes ("spaces"): each has its own sources, units, generated problems,
-// summaries, cheat sheets and practice history.
+// summaries, cheat sheets and practice history, all in its folder in the vault
+// (classes/<id>/, see layout.ts).
+
+import { readJson, writeJson } from './dataStore';
+import { paths } from './layout';
+import { dataStore, serializer } from './store';
 
 export interface SourceConfig<C = Record<string, unknown>> {
   id: string;
@@ -17,45 +22,46 @@ export interface Space {
   sources: SourceConfig[];
 }
 
-const LIST_KEY = 'spaces';
-const CURRENT_KEY = 'space:current';
-
 export async function listSpaces(): Promise<Space[]> {
-  const got = await chrome.storage.local.get(LIST_KEY);
-  return ((got[LIST_KEY] ?? []) as Space[]).slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const store = dataStore();
+  const dirs = (await store.list(paths.classes)).filter((e) => e.dir);
+  const found = await Promise.all(dirs.map((d) => readJson<Space>(store, `${paths.classes}/${d.name}/class.json`)));
+  return found
+    .filter((s): s is Space => typeof s?.id === 'string' && typeof s.name === 'string' && Array.isArray(s.sources))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 export async function getSpace(id: string): Promise<Space | null> {
-  return (await listSpaces()).find((s) => s.id === id) ?? null;
+  const s = await readJson<Space>(dataStore(), paths.classFile(id));
+  return s?.id === id ? s : null;
 }
 
-let chain: Promise<unknown> = Promise.resolve();
-function update<T>(fn: (list: Space[]) => { list: Space[]; result: T }): Promise<T> {
-  const next = chain.then(async () => {
-    const got = await chrome.storage.local.get(LIST_KEY);
-    const { list, result } = fn(((got[LIST_KEY] ?? []) as Space[]).slice());
-    await chrome.storage.local.set({ [LIST_KEY]: list });
-    return result;
-  });
-  chain = next.catch(() => {});
-  return next;
-}
+const serialized = serializer();
 
 export const newId = (prefix: string) => `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 
-export const saveSpace = (space: Space) => update((list) => ({ list: [...list.filter((s) => s.id !== space.id), space], result: space }));
+export const saveSpace = (space: Space) =>
+  serialized(async () => {
+    await writeJson(dataStore(), paths.classFile(space.id), space);
+    return space;
+  });
 
 /** Applies `fn` to the stored class (if it exists) and saves it. */
 export const updateSpace = (id: string, fn: (s: Space) => Space) =>
-  update((list) => {
-    const i = list.findIndex((s) => s.id === id);
-    if (i < 0) return { list, result: null };
-    const next = fn(list[i]!);
-    list[i] = next;
-    return { list, result: next };
+  serialized(async () => {
+    const s = await getSpace(id);
+    if (!s) return null;
+    const next = fn(s);
+    await writeJson(dataStore(), paths.classFile(id), next);
+    return next;
   });
 
-export const removeSpace = (id: string) => update((list) => ({ list: list.filter((s) => s.id !== id), result: undefined }));
+/** Removes the class's file; its data goes with deleteClass (app/classes.ts), which ends by removing the folder. */
+export const removeSpace = (id: string) => serialized(() => dataStore().remove(paths.classDir(id)));
+
+/* ---------- The class open now: a setting of this computer, not part of the vault ---------- */
+
+const CURRENT_KEY = 'space:current';
 
 export async function getCurrentSpaceId(): Promise<string | null> {
   const got = await chrome.storage.local.get(CURRENT_KEY);

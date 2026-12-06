@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { memoryStore, readJson, writeJson } from '../src/core/dataStore';
 import { helperStore, VaultError } from '../src/core/helperStore';
-import { decodeName, encodeName, paths, unitFromFile } from '../src/core/layout';
+import { decodeName, encodeName, labelFromFile, paths } from '../src/core/layout';
 // @ts-expect-error plain JS module without types
 import { createHelper } from '../helper/server.mjs';
 // @ts-expect-error plain JS module without types
@@ -38,11 +38,11 @@ describe('file names', () => {
     expect(() => encodeName('')).toThrow();
   });
 
-  it('keeps unit "x.meta" apart from unit "x"', () => {
-    expect(paths.unitContent('c', 'x.meta')).not.toBe(paths.unitMeta('c', 'x'));
-    const content = paths.unitContent('c', 'x.meta').split('/').pop()!;
-    expect(unitFromFile(content)).toEqual({ unit: 'x.meta', meta: false });
-    expect(unitFromFile(paths.unitMeta('c', 'x').split('/').pop()!)).toEqual({ unit: 'x', meta: true });
+  it('keeps a unit’s listing apart from its content', () => {
+    expect(paths.unitMeta('c', 'x')).toBe('classes/c/units/x.json');
+    expect(paths.unitContent('c', 'x')).toBe('classes/c/content/x.json');
+    expect(labelFromFile(paths.unitMeta('c', 'Pumps: 1/2').split('/').pop()!)).toBe('Pumps: 1/2');
+    expect(labelFromFile('notes.txt')).toBeNull();
   });
 });
 
@@ -151,9 +151,9 @@ describe('helper vault routes, through the extension’s store', () => {
     expect(await readJson(s, unit)).toEqual({ title: 'Pumps' });
     expect([...(await s.read(paths.asset('c-1', 'a.png')))!]).toEqual([137, 80, 78, 71]);
     expect(await s.read('classes/c-1/units/missing.json')).toBeNull();
-    expect(await s.list(paths.classDir('c-1'))).toEqual([{ name: 'assets', dir: true }, { name: 'units', dir: true }]);
-    expect(await s.readJsonDir(paths.unitsDir('c-1'))).toEqual([{ name: unit.split('/').pop(), data: { title: 'Pumps' } }]);
-    expect(readdirSync(join(vault, 'Pluset', 'classes', 'c-1', 'units'))).toEqual(['Pumps%3A part 1%2F2.json']);
+    expect(await s.list(paths.classDir('c-1'))).toEqual([{ name: 'assets', dir: true }, { name: 'content', dir: true }]);
+    expect(await s.readJsonDir(paths.contentDir('c-1'))).toEqual([{ name: unit.split('/').pop(), data: { title: 'Pumps' } }]);
+    expect(readdirSync(join(vault, 'Pluset', 'classes', 'c-1', 'content'))).toEqual(['Pumps%3A part 1%2F2.json']);
     await s.remove(paths.classDir('c-1'));
     expect(await s.list('classes')).toEqual([]);
   });

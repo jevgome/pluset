@@ -4,7 +4,11 @@
 // copy is written. New classes never default to zyBooks.
 
 import type { Space } from './spaces';
-import { indexKey, unitStorageKey, type UnitMeta } from './storage';
+import type { UnitMeta } from './storage';
+
+/** Where units were kept in chrome.storage, before the vault (vaultMigration.ts moves them). */
+export const indexKey = (space: string) => `space:${space}:index`;
+export const unitStorageKey = (space: string, unit: string) => `space:${space}:unit:${unit}`;
 
 export const SCHEMA_KEY = 'schema:version';
 export const SCHEMA_VERSION = 2;

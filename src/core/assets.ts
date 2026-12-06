@@ -1,59 +1,77 @@
 // Binary files (images) that belong to units from non-zyBooks sources: rendered
-// slides, images inside PowerPoint/markdown/OneNote content. Kept in IndexedDB
-// (chrome.storage is for JSON) and referenced from units as "asset:<id>" URLs.
+// slides, images inside PowerPoint/markdown/OneNote content, PDF text layers. Kept as files in
+// the class's folder in the vault (classes/<class>/assets/<file>) and referenced from units as
+// "asset:<class>/<file>" URLs.
 
-const DB = 'pluset-assets';
-const STORE = 'assets';
+import { paths } from './layout';
+import { dataStore } from './store';
+
 export const ASSET_PREFIX = 'asset:';
 
 export const isAssetUrl = (url: string | null | undefined): url is string => !!url && url.startsWith(ASSET_PREFIX);
 export const assetUrl = (id: string) => `${ASSET_PREFIX}${id}`;
 
-let dbPromise: Promise<IDBDatabase> | null = null;
-function db(): Promise<IDBDatabase> {
-  dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  return dbPromise;
+const EXTENSIONS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'application/json': 'json',
+  'application/pdf': 'pdf',
+};
+const TYPES = Object.fromEntries(Object.entries(EXTENSIONS).map(([type, ext]) => [ext, type]));
+
+/** The type of a stored file: from its extension, else (files saved before extensions were added) from its first bytes. */
+export function assetType(file: string, bytes: Uint8Array): string {
+  const ext = /\.([a-z0-9]+)$/i.exec(file)?.[1]?.toLowerCase();
+  if (ext && TYPES[ext]) return TYPES[ext];
+  const starts = (...b: number[]) => b.every((x, i) => bytes[i] === x);
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
+  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+  if (starts(0x25, 0x50, 0x44, 0x46)) return 'application/pdf';
+  if (starts(0x42, 0x4d)) return 'image/bmp';
+  const head = new TextDecoder().decode(bytes.subarray(0, 256)).trimStart();
+  if (head.startsWith('<svg') || (head.startsWith('<?xml') && head.includes('<svg'))) return 'image/svg+xml';
+  if (head.startsWith('{') || head.startsWith('[')) return 'application/json';
+  return 'application/octet-stream';
 }
 
-function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
-  return db().then(
-    (d) =>
-      new Promise((resolve, reject) => {
-        const t = d.transaction(STORE, mode);
-        const req = fn(t.objectStore(STORE));
-        t.oncomplete = () => resolve(req ? req.result : undefined);
-        t.onerror = () => reject(t.error);
-        t.onabort = () => reject(t.error);
-      }),
-  );
+/** "asset:<class>/<file>" → its path in the data folder, or null. */
+function assetPath(url: string): string | null {
+  if (!isAssetUrl(url)) return null;
+  const id = url.slice(ASSET_PREFIX.length);
+  const slash = id.indexOf('/');
+  if (slash <= 0 || slash === id.length - 1) return null;
+  return paths.asset(id.slice(0, slash), id.slice(slash + 1));
 }
 
-/** Stores a file; returns its "asset:<id>" URL. `space` prefixes the ID so a class's assets can be removed together. */
+/** Stores a file; returns its "asset:<class>/<file>" URL. */
 export async function putAsset(space: string, blob: Blob): Promise<string> {
-  const id = `${space}/${crypto.randomUUID()}`;
-  await tx('readwrite', (s) => s.put(blob, id));
-  return assetUrl(id);
+  const ext = EXTENSIONS[blob.type.split(';')[0]!.trim().toLowerCase()];
+  const file = `${crypto.randomUUID()}${ext ? `.${ext}` : ''}`;
+  await dataStore().write(paths.asset(space, file), new Uint8Array(await blob.arrayBuffer()));
+  return assetUrl(`${space}/${file}`);
 }
 
 export async function getAsset(url: string): Promise<Blob | null> {
-  if (!isAssetUrl(url)) return null;
-  return ((await tx('readonly', (s) => s.get(url.slice(ASSET_PREFIX.length)))) as Blob | undefined) ?? null;
+  const path = assetPath(url);
+  if (!path) return null;
+  const bytes = await dataStore().read(path);
+  return bytes ? new Blob([bytes as Uint8Array<ArrayBuffer>], { type: assetType(path, bytes) }) : null;
 }
 
 /** Deletes every asset of a class. */
 export async function deleteSpaceAssets(space: string): Promise<void> {
-  await tx('readwrite', (s) => s.delete(IDBKeyRange.bound(`${space}/`, `${space}/￿`)));
+  await dataStore().remove(paths.assetsDir(space));
 }
 
 /** Deletes the given assets (e.g. when a unit is replaced or removed). */
 export async function deleteAssets(urls: string[]): Promise<void> {
-  const ids = urls.filter(isAssetUrl).map((u) => u.slice(ASSET_PREFIX.length));
-  if (ids.length) await tx('readwrite', (s) => void ids.forEach((id) => s.delete(id)));
+  for (const path of urls.map(assetPath)) if (path) await dataStore().remove(path);
 }
 
 const objectUrls = new Map<string, Promise<string>>();

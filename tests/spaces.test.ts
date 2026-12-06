@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { migratedSpaceId, planMigration, SCHEMA_KEY, SCHEMA_VERSION } from '../src/core/migrate';
-import { indexKey, uniqueLabel, unitStorageKey } from '../src/core/storage';
+import { indexKey, unitStorageKey } from '../src/core/migrate';
+import { uniqueLabel } from '../src/core/storage';
 import { pptxParagraphs } from '../src/sources/fileUnits';
 import { markdownTitle, markdownToHtml } from '../src/sources/markdown';
 
