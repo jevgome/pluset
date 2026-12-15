@@ -63,7 +63,8 @@ problems, summaries, cheat sheets and practice history.
      open HuskyCT tab** (or paste the course's link). **Load course contents** lists the course's
      folders; untick the ones that aren't lecture material (assignments, exams). **Sync**
      downloads the PDF, PowerPoint (.pptx) and Word (.docx) files in the ticked folders with your
-     HuskyCT login, re-imports files the instructor changed and drops ones they removed. Other
+     HuskyCT login (also the ones inside .zip files: each becomes its own item, and a zip is
+     downloaded again only when the instructor changes it), re-imports files the instructor changed and drops ones they removed. Other
      files (old .ppt, videos) are listed as skipped. Pluset only reads from HuskyCT. It also checks
      on its own when you open the class (at most every 30 minutes).
    - **OneNote**: syncs in Obsidian on your Windows computer, from the OneNote desktop app (the

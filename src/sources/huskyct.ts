@@ -1,10 +1,12 @@
 // HuskyCT source: the slides and other documents (PDF, PowerPoint, Word) posted in a
-// HuskyCT course, fetched with the student's HuskyCT login. The student can leave out
+// HuskyCT course, also inside zip files, fetched with the student's HuskyCT login. The student can leave out
 // folders that aren't lecture material. Each Sync brings in new files, re-imports
 // changed ones and drops ones that were removed from the course.
 
 import { h } from '../app/dom';
-import { courseFiles, courseFromOpenTab, courseName, downloadFile, HuskyAuthError, parseCourseLink, walkCourse, type CourseNode, type CourseRef } from '../huskyct/api';
+import { courseFiles, courseFromOpenTab, courseName, downloadFile, HuskyAuthError, parseCourseLink, walkCourse, type CourseFile, type CourseNode, type CourseRef } from '../huskyct/api';
+import { listUnits, type UnitMeta } from '../core/storage';
+import { readZip, type ZipArchive } from '../core/zip';
 import { fileToUnit, pdfVersion } from './fileUnits';
 import { slideMode, slideVersion } from './slideRender';
 import { DOC_EXT } from './indexNote';
@@ -25,8 +27,65 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const baseName = (name: string) => name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim();
 // Sources saved before sync existed only have the pasted link.
 const refOf = (c: HuskyConfig): CourseRef | null => (c.host && c.courseId ? { host: c.host, courseId: c.courseId } : parseCourseLink(c.courseUrl ?? ''));
+const ZIP = /\.zip$/i;
 const QUIET_EVERY = 30 * 60_000; // checking on its own: at most every 30 minutes per course
 const lastQuiet = new Map<string, number>();
+
+/** How a synced file's version is told, from its fingerprint `base` and its name. */
+function fileVersion(base: string, fileName: string, mode: string | null) {
+  return mode && /\.pptx$/i.test(fileName) ? slideVersion(base, mode) : { version: /\.pdf$/i.test(fileName) ? pdfVersion(base) : base };
+}
+
+/** A file inside a zip: the zip's key and the file's path in it. */
+export const zipEntryKey = (zipKey: string, entry: string) => `${zipKey}::${entry}`;
+
+/**
+ * The files in a zip Pluset can read (PDF, PowerPoint, Word), in the zip's order, and the rest
+ * (other kinds, and nested zips). Folders and the extra files a Mac adds are left out.
+ */
+export function zipEntries(names: string[]): { readable: string[]; other: string[] } {
+  const files = names.filter((n) => !n.endsWith('/') && !/(^|\/)(__MACOSX\/|\._|\.DS_Store$|Thumbs\.db$|~\$)/i.test(n));
+  return { readable: files.filter((n) => DOC_EXT.test(n)), other: files.filter((n) => !DOC_EXT.test(n)) };
+}
+
+interface ZipContents {
+  /** Paths of the files in it to sync. */
+  entries: string[];
+  /** The zip, downloaded when first needed (null: not a zip Pluset can read). */
+  archive: () => Promise<ZipArchive | null>;
+  /** When it couldn't be read: the stored version of each file it brought in before, to keep. */
+  keep?: Map<string, string>;
+}
+
+/**
+ * The files of a zip on HuskyCT. A zip that hasn't changed since the last sync isn't downloaded:
+ * its files are the ones it brought in then (and only one that changed downloads it again).
+ */
+async function zipContents(ref: CourseRef, z: CourseFile, stored: UnitMeta[], other: CourseFile[], res: SyncResult, onProgress: (m: string) => void, signal: AbortSignal): Promise<ZipContents> {
+  const prefix = zipEntryKey(z.key, '');
+  const before = stored.filter((m) => m.origin!.key.startsWith(prefix));
+  let archive: Promise<ZipArchive | null> | null = null;
+  const get = () =>
+    (archive ??= (async () => {
+      onProgress(`Downloading ${z.fileName}…`);
+      return readZip(await (await downloadFile(ref, z, signal)).arrayBuffer());
+    })());
+  if (before.length && before.every((m) => m.origin!.version.startsWith(`${z.version}|`))) {
+    return { entries: before.map((m) => m.origin!.key.slice(prefix.length)), archive: get };
+  }
+  try {
+    const zip = await get();
+    if (!zip) throw new Error('it isn’t a zip file Pluset can open');
+    const { readable, other: rest } = zipEntries(zip.names);
+    other.push(...rest.map((n) => ({ ...z, fileName: n.split('/').pop()! })));
+    if (!readable.length) onProgress(`${z.fileName}: no PDF, PowerPoint or Word files inside`);
+    return { entries: readable, archive: get };
+  } catch (e) {
+    if (e instanceof HuskyAuthError) throw e;
+    res.failed.push(`${z.fileName}: ${message(e)}`);
+    return { entries: before.map((m) => m.origin!.key.slice(prefix.length)), archive: get, keep: new Map(before.map((m) => [m.origin!.key, m.origin!.version])) };
+  }
+}
 
 async function syncCourse(space: string, sourceId: string, c: HuskyConfig, onProgress: (m: string) => void, signal: AbortSignal): Promise<SyncResult> {
   const res: SyncResult = { added: 0, updated: 0, failed: [], removed: 0, unchanged: 0 };
@@ -36,28 +95,65 @@ async function syncCourse(space: string, sourceId: string, c: HuskyConfig, onPro
   const tree = await walkCourse(ref, { skip: new Set(c.skip ?? []), signal });
   res.failed.push(...tree.errors);
   const listed = await courseFiles(ref, tree.nodes, signal);
-  const readable = listed.files.filter((f) => DOC_EXT.test(f.fileName));
-  const other = listed.files.filter((f) => !DOC_EXT.test(f.fileName));
+  const readable = listed.files.filter((f) => DOC_EXT.test(f.fileName) || ZIP.test(f.fileName));
+  const other = listed.files.filter((f) => !DOC_EXT.test(f.fileName) && !ZIP.test(f.fileName));
+  const zips = readable.filter((f) => ZIP.test(f.fileName));
+  // What each zip held at the last sync (its files' units), so an unchanged zip isn't downloaded again.
+  const stored = zips.length ? (await listUnits(space)).filter((m) => m.source === sourceId && m.origin) : [];
+  const fromZip = await Promise.all(zips.map(async (z) => [z.key, await zipContents(ref, z, stored, other, res, onProgress, signal)] as const));
+  const zipItems = new Map(fromZip);
   // PowerPoint: also how it would be shown, so slides imported as text are redone once they can be drawn.
-  const mode = readable.some((f) => /\.pptx$/i.test(f.fileName)) ? await slideMode() : null;
-  const items: SyncItem[] = readable.map((f) => ({
-    key: f.key,
-    prepare: async () => ({
-      ...(mode && /\.pptx$/i.test(f.fileName) ? slideVersion(f.version, mode) : { version: /\.pdf$/i.test(f.fileName) ? pdfVersion(f.version) : f.version }),
-      label: baseName(f.fileName),
-      build: async () => {
-        onProgress(`Downloading ${f.fileName}…`);
-        return fileToUnit(await downloadFile(ref, f, signal), space, onProgress);
-      },
-    }),
-  }));
+  const pptx = readable.some((f) => /\.pptx$/i.test(f.fileName)) || fromZip.some(([, z]) => z.entries.some((e) => /\.pptx$/i.test(e)));
+  const mode = pptx ? await slideMode() : null;
+  const names = new Map<string, string>();
+  const items: SyncItem[] = readable.flatMap((f): SyncItem[] => {
+    const zip = zipItems.get(f.key);
+    if (!zip) {
+      names.set(f.key, f.fileName);
+      return [
+        {
+          key: f.key,
+          prepare: async () => ({
+            ...fileVersion(f.version, f.fileName, mode),
+            label: baseName(f.fileName),
+            build: async () => {
+              onProgress(`Downloading ${f.fileName}…`);
+              return fileToUnit(await downloadFile(ref, f, signal), space, onProgress);
+            },
+          }),
+        },
+      ];
+    }
+    return zip.entries.map((entry) => {
+      const key = zipEntryKey(f.key, entry);
+      const fileName = entry.split('/').pop()!;
+      names.set(key, `${f.fileName} › ${entry}`);
+      return {
+        key,
+        prepare: async () => {
+          // The zip couldn't be read this time: keep what it brought in before.
+          const kept = zip.keep?.get(key);
+          if (kept) return { version: kept, label: baseName(fileName), build: () => Promise.reject(new Error('unreachable')) };
+          return {
+            ...fileVersion(`${f.version}|${entry}`, fileName, mode),
+            label: baseName(fileName),
+            build: async () => {
+              const bytes = await (await zip.archive())?.bytes(entry);
+              if (!bytes) throw new Error(`${entry} is compressed in a way Pluset can’t open. Unzip it on your computer and add it with “Add files”.`);
+              return fileToUnit(new File([bytes], fileName), space, onProgress);
+            },
+          };
+        },
+      };
+    });
+  });
   await syncUnits({
     space,
     sourceId,
     items,
     complete: () => tree.complete && listed.complete,
     goneReason: 'no longer on HuskyCT, or in a folder you left out',
-    name: (key) => readable.find((f) => f.key === key)?.fileName,
+    name: (key) => names.get(key),
     onProgress,
     signal,
     res,
