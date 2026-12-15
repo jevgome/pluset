@@ -59,22 +59,35 @@ problems, summaries, cheat sheets and practice history.
      brings in new and edited notes and drops ones that are deleted or no longer linked. If Chrome is allowed to keep access
      ("Allow on every visit"), this also happens on its own when you open the class or come back
      to the tab.
-   - **HuskyCT slides**: log into HuskyCT in a tab, open the course, and click **Fill in from my
-     open HuskyCT tab** (or paste the course's link). **Load course contents** lists the course's
+   - **HuskyCT slides**: in Chrome, log into HuskyCT in a tab, open the course, and click **Fill in
+     from my open HuskyCT tab** (or paste the course's link, or **Choose from my courses**). In
+     Obsidian on a computer, click **Sign in to HuskyCT** once: a HuskyCT window opens, and it
+     closes by itself once you're signed in. Pluset keeps that login in Obsidian (a week at a
+     time, signing in again without asking when the university still remembers you), then
+     **Choose from my courses**. **Load course contents** lists the course's
      folders; untick the ones that aren't lecture material (assignments, exams). **Sync**
      downloads the PDF, PowerPoint (.pptx) and Word (.docx) files in the ticked folders with your
      HuskyCT login (also the ones inside .zip files: each becomes its own item, and a zip is
      downloaded again only when the instructor changes it), re-imports files the instructor changed and drops ones they removed. Other
      files (old .ppt, videos) are listed as skipped. Pluset only reads from HuskyCT. It also checks
-     on its own when you open the class (at most every 30 minutes).
-   - **OneNote**: syncs in Obsidian on your Windows computer, from the OneNote desktop app (the
-     one in Microsoft 365, or OneNote 2016) with the class's notebook open in it. Settings list
+     on its own when you open the class (at most every 30 minutes), and about every hour (see
+     below).
+   - **OneNote**: syncs on your Windows computer, from the OneNote desktop app (the one in
+     Microsoft 365, or OneNote 2016) with the class's notebook open in it: in Obsidian there, or
+     in Chrome through the Pluset helper (it reaches the OneNote app from WSL too; Obsidian on a
+     Mac or a phone shows what was synced). Settings list
      the open notebooks; tick the sections with the class's notes. **Sync** has OneNote export
      each page as a PDF, so handwriting and drawings come in exactly as OneNote shows them (each
      page becomes one item: a picture of every printed page plus its typed text). Later syncs
-     redo only the pages you changed and drop the ones you deleted; Obsidian also checks on its
-     own when you open the class (at most every 10 minutes). Pluset never changes your notebooks.
+     redo only the pages you changed and drop the ones you deleted; Pluset also checks on its
+     own when you open the class (at most every 10 minutes), and about every hour. Pluset never changes your notebooks.
      Handwriting isn't turned into text: the AI reads it from the page pictures.
+
+   **Either app, one place.** HuskyCT and OneNote can be set up and synced from Chrome or from
+   Obsidian. Both check them about every hour (Chrome while it's open, Obsidian on a computer),
+   and each leaves alone a source the other synced in the last 50 minutes: the sync time is kept
+   with the class in the vault. When HuskyCT's login runs out, Chrome shows a **!** on Pluset's
+   icon and Obsidian a notice; sign in again in the source's settings.
    - **Something else**: describe where the notes live (saved with the class, so automatic
      collection can be added for it later) and add them with **Add files**.
 2. **Add files** takes PDF, PowerPoint (.pptx), Word (.docx), markdown, text and image files,

@@ -2,14 +2,15 @@
 
 import { folderAdapter } from './folder';
 import { huskyctAdapter } from './huskyct';
-import { ONENOTE_IN_OBSIDIAN, onenoteAdapter } from './onenote';
+import { ONENOTE_ELSEWHERE, onenoteAdapter } from './onenote';
+import { helperOneNoteBridge } from './onenoteHelper';
 import { customAdapter, filesAdapter } from './simple';
 import type { SourceAdapter } from './types';
 import { zybooksAdapter } from './zybooks';
 
 export const ADAPTERS: SourceAdapter<never>[] = [
   zybooksAdapter,
-  onenoteAdapter(null, ONENOTE_IN_OBSIDIAN), // syncs in Obsidian on Windows, next to the OneNote app
+  onenoteAdapter(helperOneNoteBridge(), ONENOTE_ELSEWHERE), // through the helper, which reaches the OneNote app
   folderAdapter,
   huskyctAdapter,
   customAdapter, // always offered, for anything not built yet

@@ -1,11 +1,11 @@
-// Reaches the OneNote desktop app from Obsidian on Windows: runs obsidian/onenote.ps1 in
+// Reaches the OneNote desktop app from Obsidian on Windows: runs helper/onenote.ps1 in
 // Windows PowerShell, which talks to OneNote through its COM API. Pages are exported as PDF
 // files in a temporary folder, read, and deleted. Node's modules load only when first needed
 // (never on a phone).
 
 import { Platform } from 'obsidian';
 import { OneNoteError, type OneNoteBridge, type OneNoteItem } from '../src/sources/onenote';
-import script from './onenote.ps1?raw';
+import script from '../helper/onenote.ps1?raw';
 
 declare const require: (id: string) => unknown;
 type Node = {

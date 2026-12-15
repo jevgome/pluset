@@ -1,12 +1,12 @@
-// The hourly HuskyCT sync, run in the offscreen document for the service worker (which can't
-// draw PDF pages: no canvas). The offscreen document has no chrome.storage, so the service worker
+// The hourly sync of HuskyCT courses and OneNote sections, run in the offscreen document for the
+// service worker (which can't draw PDF pages: no canvas). The offscreen document has no chrome.storage, so the service worker
 // sends the AI settings along (they say how to reach the helper, which keeps the vault's files).
 
 import { SETTINGS_KEY } from '../ai/enabled';
 import { memoryPrefs, usePrefs } from '../core/prefs';
 import { getSpace } from '../core/spaces';
-import { huskyctAdapter } from '../sources/huskyct';
-import { markSynced, withSourceLock } from '../sources/syncLock';
+import { adapterFor } from '../sources';
+import { BACKGROUND_KINDS, markSynced, withSourceLock } from '../sources/syncLock';
 
 export interface OffscreenSyncRequest {
   type: 'pluset:offscreen:sync';
@@ -34,10 +34,11 @@ async function run(msg: OffscreenSyncRequest): Promise<OffscreenSyncResult> {
   await prefs.set(SETTINGS_KEY, msg.settings);
   usePrefs(prefs);
   const space = await getSpace(msg.space);
-  const source = space?.sources.find((s) => s.id === msg.source && s.kind === 'huskyct');
-  if (!space || !source) return { ok: false, error: 'not found' };
+  const source = space?.sources.find((s) => s.id === msg.source);
+  const adapter = source && adapterFor(source.kind);
+  if (!space || !source || !adapter?.sync || !BACKGROUND_KINDS.includes(source.kind)) return { ok: false, error: 'not found' };
   const locked = await withSourceLock(source.id, () =>
-    huskyctAdapter.sync!({ space, source: source as never, onProgress: () => {}, signal: new AbortController().signal }),
+    adapter.sync!({ space, source: source as never, onProgress: () => {}, signal: new AbortController().signal }),
   );
   if (!locked.ran) return { ok: true, changed: 0 }; // syncing in Pluset's page right now
   const res = locked.value;

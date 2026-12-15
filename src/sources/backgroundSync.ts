@@ -1,5 +1,6 @@
-// Brings new HuskyCT slides in on its own, about every hour while Chrome is open (service worker
-// side). Only courses that were synced before are checked; zyBooks always syncs by hand. The sync
+// Brings new HuskyCT slides and OneNote pages in on its own, about every hour while Chrome is open
+// (service worker side). Only sources that were synced before are checked, and not ones synced
+// lately (here, or in Obsidian: the time is in the vault); zyBooks always syncs by hand. The sync
 // itself runs in the offscreen document (src/offscreen/sync.ts). When HuskyCT wants the student to
 // log in again, the toolbar icon says so, and the next visit to HuskyCT tries again.
 
@@ -8,6 +9,7 @@ import { prefs } from '../core/prefs';
 import { listSpaces } from '../core/spaces';
 import { ensureOffscreen } from '../offscreen/open';
 import type { OffscreenSyncRequest, OffscreenSyncResult } from '../offscreen/sync';
+import { BACKGROUND_KINDS, syncedWithin } from './syncLock';
 
 const ALARM = 'pluset:huskyct-sync';
 const EVERY_MINUTES = 60;
@@ -25,7 +27,7 @@ export function syncCourses(force = false): Promise<void> {
       const spaces = await listSpaces();
       const due = spaces.flatMap((space) =>
         space.sources
-          .filter((s) => s.kind === 'huskyct' && s.lastSync && (force || Date.now() - Date.parse(s.lastSync) > FRESH_MS))
+          .filter((s) => BACKGROUND_KINDS.includes(s.kind) && s.lastSync && (force || !syncedWithin(s.lastSync, FRESH_MS)))
           .map((s) => ({ space: space.id, source: s.id })),
       );
       if (!due.length) return;
@@ -36,6 +38,7 @@ export function syncCourses(force = false): Promise<void> {
         const req: OffscreenSyncRequest = { type: 'pluset:offscreen:sync', ...d, settings };
         const res = (await chrome.runtime.sendMessage(req).catch(() => null)) as OffscreenSyncResult | null;
         if (res?.needsLogin) needsLogin = true;
+        // A helper that isn't running, or OneNote that isn't open: the next check tries again.
       }
       await showNeedsLogin(needsLogin);
     } catch (e) {

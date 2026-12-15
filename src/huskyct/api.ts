@@ -32,9 +32,25 @@ export function parseCourseLink(link: string): CourseRef | null {
   return m ? { host: url.origin, courseId: m[1]! } : null;
 }
 
+/** How HuskyCT is reached with the student's login, and what to say when it wants them to log in. */
+export interface HuskyAccess {
+  fetch(url: string, init: { signal?: AbortSignal; headers: Record<string, string> }): Promise<Response>;
+  loginHint: string;
+}
+
+/** In the browser: the browser's own HuskyCT login. Obsidian brings its own (obsidian/huskyctSession.ts). */
+let access: HuskyAccess = {
+  fetch: (url, init) => fetch(url, { ...init, credentials: 'include' }),
+  loginHint: 'Open HuskyCT (lms.uconn.edu) in a tab, log in, then try again.',
+};
+
+export function useHuskyAccess(a: HuskyAccess): void {
+  access = a;
+}
+
 export class HuskyAuthError extends Error {
   constructor() {
-    super('HuskyCT didn’t accept your login. Open HuskyCT (lms.uconn.edu) in a tab, log in, then try again.');
+    super(`HuskyCT didn’t accept your login. ${access.loginHint}`);
   }
 }
 
@@ -44,7 +60,7 @@ const API = '/learn/api/public';
 
 async function request(ref: CourseRef, path: string, signal?: AbortSignal): Promise<Response> {
   if (!allowedHost(ref.host)) throw new Error('That isn’t a HuskyCT address.');
-  const r = await fetch(ref.host + path, { credentials: 'include', signal, headers: { accept: 'application/json' } });
+  const r = await access.fetch(ref.host + path, { signal, headers: { accept: 'application/json' } });
   if (r.status === 401) throw new HuskyAuthError();
   if (r.status === 403) throw Object.assign(new Error('HuskyCT says you don’t have access to this.'), { forbidden: true });
   if (r.status === 404) throw new HuskyNotFoundError('Not found on HuskyCT.');
@@ -71,6 +87,36 @@ async function getAll<T>(ref: CourseRef, path: string, signal?: AbortSignal): Pr
     next = page.paging?.nextPage || undefined;
   }
   return out;
+}
+
+export interface MyCourse {
+  /** Blackboard's course ID, e.g. "_123456_1". */
+  id: string;
+  name: string;
+  /** e.g. "ME3253-SEC001-1268". */
+  code: string;
+}
+
+/** The courses the student is enrolled in, most recently opened first (HuskyCT's own list). */
+export async function myCourses(host = HUSKYCT_HOSTS[0]!, signal?: AbortSignal): Promise<MyCourse[]> {
+  const ref = { host, courseId: '' };
+  type Membership = { courseId?: string; lastAccessed?: string; created?: string; course?: { id?: string; courseId?: string; name?: string; availability?: { available?: string } } };
+  const rows = await getAll<Membership>(ref, `${API}/v1/users/me/courses?expand=course&limit=100`, signal);
+  return rows
+    .filter((m) => (m.course?.id ?? m.courseId) && m.course?.availability?.available !== 'No')
+    .sort((a, b) => (b.lastAccessed ?? b.created ?? '').localeCompare(a.lastAccessed ?? a.created ?? ''))
+    .map((m) => ({ id: (m.course?.id ?? m.courseId)!, name: m.course?.name ?? m.course?.courseId ?? m.courseId!, code: m.course?.courseId ?? '' }));
+}
+
+/** Whether HuskyCT takes the student's login right now. */
+export async function signedIn(host = HUSKYCT_HOSTS[0]!, signal?: AbortSignal): Promise<boolean> {
+  try {
+    await getJson({ host, courseId: '' }, `${API}/v1/users/me`, signal);
+    return true;
+  } catch (e) {
+    if (e instanceof HuskyAuthError) return false;
+    throw e;
+  }
 }
 
 /** The course's name ("ME 2250: Fluid Mechanics"), or null if HuskyCT won't say. */
@@ -281,6 +327,7 @@ export async function downloadFile(ref: CourseRef, f: CourseFile, signal?: Abort
 
 /** An open HuskyCT tab's course, if any (for "Fill in from my open HuskyCT tab"). */
 export async function courseFromOpenTab(): Promise<CourseRef | null> {
+  if (typeof chrome === 'undefined' || !chrome.tabs) return null;
   const tabs = await chrome.tabs.query({ url: HUSKYCT_HOSTS.map((h) => `${h}/*`) });
   for (const t of tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))) {
     const ref = parseCourseLink(t.url ?? '');

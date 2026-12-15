@@ -4,6 +4,15 @@
 
 import { updateSpace } from '../core/spaces';
 
+/** The kinds of sources that sync on their own, about hourly (in the browser extension and in Obsidian). */
+export const BACKGROUND_KINDS = ['huskyct', 'onenote'];
+
+/**
+ * Whether a source synced within `ms`: here or in the other app (the browser extension and
+ * Obsidian share the vault, where the time is kept), which then leaves it alone.
+ */
+export const syncedWithin = (lastSync: string | null | undefined, ms: number, now = Date.now()) => !!lastSync && now - Date.parse(lastSync) < ms;
+
 export type Locked<T> = { ran: true; value: T } | { ran: false };
 
 /** Runs `fn` unless this source is syncing elsewhere right now. */

@@ -1,7 +1,9 @@
 # Pluset's bridge to the OneNote desktop app, through its COM API (Windows only). Read-only: it lists
 # the open notebooks and exports pages as PDF (OneNote draws the handwriting itself); it never
-# changes a notebook. obsidian/onenoteBridge.ts runs it with $Command, $Ids and $OutDir set in front.
-# Answers on stdout as one line of JSON: {"items": [...]}, {"files": [...]} or {"error", "message"}.
+# changes a notebook. obsidian/onenoteBridge.ts (Obsidian) and helper/onenote.mjs (the helper, for the
+# browser extension) run it with $Command, $Ids and $OutDir set in front; with $OutDir empty, the
+# PDFs go in a new folder in Windows' temporary folder, which the answer names.
+# Answers on stdout as one line of JSON: {"items": [...]}, {"files": [...], "dir"} or {"error", "message"}.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -52,16 +54,22 @@ try {
     Walk $doc.DocumentElement $null $items
     Answer @{ items = @($items) }
   } elseif ($Command -eq 'export') {
+    if (-not $OutDir) {
+      $OutDir = Join-Path ([IO.Path]::GetTempPath()) ('pluset-onenote-' + [guid]::NewGuid().ToString())
+      [void](New-Item -ItemType Directory -Path $OutDir)
+      $MadeDir = $OutDir
+    }
     $files = New-Object System.Collections.ArrayList
     foreach ($id in $Ids) {
       $out = Join-Path $OutDir ([guid]::NewGuid().ToString() + '.pdf')
       $one.Publish($id, $out, 3, '') # 3: PDF
       [void]$files.Add($out)
     }
-    Answer @{ files = @($files) }
+    Answer @{ files = @($files); dir = $OutDir }
   } else {
     Answer @{ error = 'failed'; message = "Unknown command $Command" }
   }
 } catch {
-  Answer @{ error = 'failed'; message = $_.Exception.Message }
+  # A folder it made is named, so it's removed even when the export failed.
+  Answer @{ error = 'failed'; message = $_.Exception.Message; dir = $MadeDir }
 }

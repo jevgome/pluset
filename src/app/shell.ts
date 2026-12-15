@@ -9,13 +9,16 @@ import type { SessionOrder } from '../core/progress';
 import { getCurrentSpaceId, getSpace, listSpaces, setCurrentSpaceId, updateSpace, type SourceConfig, type Space } from '../core/spaces';
 import { deleteUnit, listUnits, loadUnit, type UnitMeta } from '../core/storage';
 import type { StoredAiProblem } from '../ai/store';
-import { markSynced, withSourceLock } from '../sources/syncLock';
+import { BACKGROUND_KINDS, markSynced, syncedWithin, withSourceLock } from '../sources/syncLock';
 import type { SourceAdapter } from '../sources/types';
 import { deleteClass } from './classes';
 import { startPager } from './pager';
 import { fillIcons, iconButton, installTooltips, setTip } from './icons';
 import { h, renderSection, typesetBlock } from './render';
 import { runSession } from './session';
+
+/** Quiet syncs leave HuskyCT and OneNote alone this long after any sync of them. */
+const QUIET_FRESH_MS = 15 * 60_000;
 
 export interface SourcesFeature {
   adapterFor(kind: string): SourceAdapter;
@@ -291,6 +294,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     lastQuiet = Date.now();
     for (const s of space.sources) {
       const adapter = src.adapterFor(s.kind);
+      // HuskyCT and OneNote: not when the other app (the extension, or Obsidian) has just synced it.
+      if (BACKGROUND_KINDS.includes(s.kind) && syncedWithin(s.lastSync, QUIET_FRESH_MS)) continue;
       if (s.lastSync && !adapter.syncsElsewhere && adapter.canSyncQuietly && (await adapter.canSyncQuietly(s.config as never))) await syncSource(s.id, true);
     }
   }

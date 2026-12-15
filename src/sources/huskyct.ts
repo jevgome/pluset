@@ -4,7 +4,7 @@
 // changed ones and drops ones that were removed from the course.
 
 import { h } from '../app/dom';
-import { courseFiles, courseFromOpenTab, courseName, downloadFile, HuskyAuthError, parseCourseLink, walkCourse, type CourseFile, type CourseNode, type CourseRef } from '../huskyct/api';
+import { courseFiles, courseFromOpenTab, courseName, downloadFile, HuskyAuthError, HUSKYCT_HOSTS, myCourses, parseCourseLink, signedIn, walkCourse, type CourseFile, type CourseNode, type CourseRef, type MyCourse } from '../huskyct/api';
 import { listUnits, type UnitMeta } from '../core/storage';
 import { readZip, type ZipArchive } from '../core/zip';
 import { fileToUnit, pdfVersion } from './fileUnits';
@@ -28,6 +28,19 @@ const baseName = (name: string) => name.replace(/\.[^.]+$/, '').replace(/_+/g, '
 // Sources saved before sync existed only have the pasted link.
 const refOf = (c: HuskyConfig): CourseRef | null => (c.host && c.courseId ? { host: c.host, courseId: c.courseId } : parseCourseLink(c.courseUrl ?? ''));
 const ZIP = /\.zip$/i;
+
+/**
+ * Signs the student in to HuskyCT where Pluset keeps its own login (Obsidian: a HuskyCT window,
+ * obsidian/huskyctSession.ts); true once signed in. Absent in the browser, which has its own login.
+ */
+let signIn: (() => Promise<boolean>) | null = null;
+/** The same without showing anything, when the university's sign-in still remembers the student. */
+let signInQuietly: (() => Promise<boolean>) | null = null;
+
+export function useHuskySignIn(fn: () => Promise<boolean>, quietly?: () => Promise<boolean>): void {
+  signIn = fn;
+  signInQuietly = quietly ?? null;
+}
 const QUIET_EVERY = 30 * 60_000; // checking on its own: at most every 30 minutes per course
 const lastQuiet = new Map<string, number>();
 
@@ -182,9 +195,16 @@ export const huskyctAdapter: SourceAdapter<HuskyConfig> = {
 
   async sync({ space, source, onProgress, signal }) {
     try {
-      return await syncCourse(space.id, source.id, source.config, onProgress, signal);
+      try {
+        return await syncCourse(space.id, source.id, source.config, onProgress, signal);
+      } catch (e) {
+        // HuskyCT's login runs out after a while; the university's sign-in often still knows the student.
+        if (!(e instanceof HuskyAuthError) || !signInQuietly || !(await signInQuietly().catch(() => false))) throw e;
+        return await syncCourse(space.id, source.id, source.config, onProgress, signal);
+      }
     } catch (e) {
-      if (e instanceof HuskyAuthError) return { added: 0, updated: 0, failed: [], message: e.message, needsLogin: true };
+      // With a sign-in of its own, the settings (opened for it) have the button to sign in again.
+      if (e instanceof HuskyAuthError) return { added: 0, updated: 0, failed: [], message: e.message, needsLogin: true, needsSetup: !!signIn };
       throw e;
     }
   },
@@ -210,6 +230,9 @@ function huskyForm(config: HuskyConfig, onChange: (c: HuskyConfig) => void): HTM
   const link = h('input', { type: 'text', placeholder: 'Paste the course’s link from HuskyCT, e.g. https://lms.uconn.edu/ultra/courses/_123456_1/outline', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
   link.value = c.courseUrl ?? '';
   const fill = h('button', { type: 'button', class: 'secondary' }, 'Fill in from my open HuskyCT tab') as HTMLButtonElement;
+  const login = h('button', { type: 'button', class: 'secondary' }, 'Sign in to HuskyCT') as HTMLButtonElement;
+  const pick = h('button', { type: 'button', class: 'secondary' }, 'Choose from my courses') as HTMLButtonElement;
+  const courses = h('select', { hidden: '' }) as HTMLSelectElement;
   const load = h('button', { type: 'button', class: 'secondary' }, 'Load course contents') as HTMLButtonElement;
   const status = h('p', { class: 'status', role: 'status' });
   const tree = h('div', { class: 'src-sections' });
@@ -242,6 +265,47 @@ function huskyForm(config: HuskyConfig, onChange: (c: HuskyConfig) => void): HTM
     if (useLink(link.value)) void loadTree();
   });
   load.addEventListener('click', () => void loadTree());
+  login.addEventListener('click', async () => {
+    login.disabled = true;
+    say('Sign in in the HuskyCT window that opened; it closes once you’re in.');
+    try {
+      if (!(await signIn!())) return say('The HuskyCT window was closed before you signed in.', 'error');
+      say('Signed in to HuskyCT.', 'ok');
+      if (refOf(c)) void loadTree();
+      else void listCourses();
+    } catch (e) {
+      say(message(e), 'error');
+    } finally {
+      login.disabled = false;
+    }
+  });
+  pick.addEventListener('click', () => void listCourses());
+  courses.addEventListener('change', () => {
+    const host = refOf(c)?.host ?? HUSKYCT_HOSTS[0]!;
+    if (!courses.value) return;
+    link.value = `${host}/ultra/courses/${courses.value}/outline`;
+    if (useLink(link.value)) void loadTree();
+  });
+
+  async function listCourses(): Promise<void> {
+    pick.disabled = true;
+    say('Asking HuskyCT for your courses…');
+    try {
+      const mine: MyCourse[] = await myCourses(refOf(c)?.host);
+      if (!mine.length) return say('HuskyCT lists no courses for you.', 'error');
+      courses.replaceChildren(
+        h('option', { value: '' }, 'Choose a course…'),
+        ...mine.map((m) => h('option', { value: m.id }, m.code && m.code !== m.name ? `${m.name} (${m.code})` : m.name)),
+      );
+      courses.value = c.courseId && mine.some((m) => m.id === c.courseId) ? c.courseId : '';
+      courses.hidden = false;
+      say(`${mine.length} course${mine.length === 1 ? '' : 's'}, most recently opened first.`, 'ok');
+    } catch (e) {
+      say(e instanceof HuskyAuthError && signIn ? 'Sign in to HuskyCT first.' : message(e), 'error');
+    } finally {
+      pick.disabled = false;
+    }
+  }
 
   async function loadTree(): Promise<void> {
     const ref = refOf(c);
@@ -256,7 +320,7 @@ function huskyForm(config: HuskyConfig, onChange: (c: HuskyConfig) => void): HTM
       say(`${name ? `${name}: ` : ''}${folders.length} folder${folders.length === 1 ? '' : 's'}${complete ? '' : ' (some couldn’t be opened)'}. Files in ticked folders are synced.`, 'ok');
       tree.replaceChildren(folderPicker(nodes));
     } catch (e) {
-      say(message(e), 'error');
+      say(e instanceof HuskyAuthError && signIn ? 'HuskyCT wants you to sign in: use “Sign in to HuskyCT”, then load the contents again.' : message(e), 'error');
     } finally {
       load.disabled = false;
     }
@@ -305,12 +369,30 @@ function huskyForm(config: HuskyConfig, onChange: (c: HuskyConfig) => void): HTM
   }
 
   if (c.courseId) say(c.courseName ? `${c.courseName}. Load its contents to change which folders are synced.` : `Course ${c.courseId}.`);
+  // Signed in or not, said up front where Pluset keeps its own login.
+  if (signIn)
+    void signedIn(refOf(c)?.host).then(
+      (yes) => {
+        login.textContent = yes ? 'Sign in again' : 'Sign in to HuskyCT';
+        if (!yes) say('Not signed in to HuskyCT yet: use “Sign in to HuskyCT”.', 'info');
+      },
+      () => {},
+    );
   return h(
     'div',
     { class: 'src-form' },
-    h('p', { class: 'hint' }, 'Log into HuskyCT in another tab and open the course. Pluset uses that login to read the course’s files; it never changes anything on HuskyCT.'),
+    h(
+      'p',
+      { class: 'hint' },
+      signIn
+        ? 'Sign in to HuskyCT here once (Pluset remembers it), then choose the course. Pluset uses that login to read the course’s files; it never changes anything on HuskyCT.'
+        : 'Log into HuskyCT in another tab and open the course. Pluset uses that login to read the course’s files; it never changes anything on HuskyCT.',
+    ),
+    signIn ? h('div', { class: 'src-folder' }, login, pick) : '',
+    signIn ? courses : '',
     h('label', { class: 'field' }, h('span', {}, 'Course link'), link),
-    h('div', { class: 'src-folder' }, fill, load),
+    h('div', { class: 'src-folder' }, signIn ? '' : fill, signIn ? '' : pick, load),
+    signIn ? '' : courses,
     status,
     tree,
   );

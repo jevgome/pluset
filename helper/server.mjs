@@ -15,9 +15,10 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ALLOWED_EFFORT, ALLOWED_MODELS, ClaudeError, locateClaude, runClaude } from './claude.mjs';
 import { convertToPdf, findSoffice, prepareFonts } from './convert.mjs';
+import { onenote as onenoteBridge } from './onenote.mjs';
 import { loadVaultConfig, setVault, vaultFiles } from './vault.mjs';
 
-export const VERSION = 9;
+export const VERSION = 10;
 /** Most Claude Code runs at once; the extension's "Sections at once" setting picks how many it sends. */
 export const MAX_PARALLEL = 3;
 const MAX_BODY = 48 * 1024 * 1024; // room for images and PDFs
@@ -96,6 +97,7 @@ export function createHelper({
   maxParallel = MAX_PARALLEL,
   vaultConfigFile = join(homedir(), '.config', 'pluset', 'vault.json'),
   vaultOptions = undefined,
+  onenote = onenoteBridge(),
 }) {
   // Pluset's data folder in the Obsidian vault (helper/vault.mjs), once its path is set.
   let vault = null;
@@ -123,6 +125,8 @@ export function createHelper({
   };
   // One LibreOffice conversion at a time (each is heavy, and slides sync one by one anyway).
   let converting = Promise.resolve();
+  // One OneNote run at a time (the app answers one request at a time anyway).
+  let onenoteQueue = Promise.resolve();
 
   // Up to `maxParallel` Claude Code runs at a time; the rest wait their turn.
   let active = 0;
@@ -192,7 +196,32 @@ export function createHelper({
       // when that was made reliable; version 6 reported true).
       // claude: whether Claude Code is installed (looked for each time, in case it was installed meanwhile).
       // vault: the data folder can be read and written (/v1/vault, /v1/files, /v1/list, /v1/json-dir).
-      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: 2, claude: hasClaude(), vault: true });
+      // onenote: the OneNote app can be reached (/v1/onenote/list, /v1/onenote/export): on Windows, or WSL on it.
+      return send(res, 200, { ok: true, version: VERSION, maxParallel, images: true, stream: true, convert: !!(await findOffice()), fonts: 2, claude: hasClaude(), vault: true, onenote: onenote.available() });
+    }
+    // /v1/onenote/list: the notebooks open in OneNote, down to their pages. /v1/onenote/export: one
+    // page ({"id"}) as a PDF, drawn by OneNote. One OneNote run at a time.
+    if (req.method === 'POST' && (url.pathname === '/v1/onenote/list' || url.pathname === '/v1/onenote/export')) {
+      const body = await readJson(req).catch(() => ({}));
+      const exporting = url.pathname === '/v1/onenote/export';
+      if (exporting && (typeof body?.id !== 'string' || !body.id)) return send(res, 400, { error: 'Expected the page’s id.' });
+      const controller = new AbortController();
+      res.on('close', () => {
+        if (!res.writableEnded) controller.abort();
+      });
+      const job = onenoteQueue.then(() => (exporting ? onenote.exportPage(body.id, controller.signal) : onenote.list(controller.signal)));
+      onenoteQueue = job.catch(() => {});
+      try {
+        const answer = await job;
+        if (!exporting) return send(res, 200, { items: answer });
+        log(`✓ OneNote page exported, ${Math.round(answer.length / 1024)} KB`);
+        res.writeHead(200, { 'content-type': 'application/pdf', 'cache-control': 'no-store' });
+        return res.end(answer);
+      } catch (e) {
+        if (e?.kind !== 'cancelled') log(`✗ OneNote: ${e?.message ?? e}`);
+        if (!res.writableEnded) send(res, e?.kind === 'cancelled' ? 499 : 502, { error: e?.message ?? String(e), kind: e?.kind ?? 'failed' });
+        return;
+      }
     }
     if (url.pathname === '/v1/vault' || /^\/v1\/(files|list|json-dir)(\/|$)/.test(url.pathname)) {
       try {

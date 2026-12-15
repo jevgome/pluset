@@ -5,14 +5,16 @@
 import 'katex/dist/katex.min.css';
 import '../src/app/styles.css';
 
-import { Platform, Plugin, type TAbstractFile } from 'obsidian';
+import { Notice, Platform, Plugin, type TAbstractFile } from 'obsidian';
 import { prefWatchers, usePrefs, type Prefs } from '../src/core/prefs';
 import { useDataStore } from '../src/core/store';
 import { SETTINGS_KEY } from '../src/ai/enabled';
 import { startAskWith, type AskHandle } from '../src/ask/overlay';
 import { obsidianAskBackend } from './ask';
 import { usePyodideFiles } from './engineWorker';
+import { syncDue } from '../src/sources/dueSync';
 import { stopHelper } from './helperLink';
+import { obsidianSources } from './sources';
 import { adapterStore, DATA_DIR } from './vaultStore';
 import { PlusetView, VIEW_TYPE } from './view';
 
@@ -57,7 +59,33 @@ export default class PlusetPlugin extends Plugin {
       this.registerEvent(this.app.vault.on('modify', changed));
       this.registerEvent(this.app.vault.on('delete', changed));
       this.registerEvent(this.app.vault.on('rename', (file, old) => (changed(file), changed({ path: old } as TAbstractFile))));
+      // HuskyCT and OneNote sync on their own, about hourly (a little after Obsidian starts, then every hour).
+      if (Platform.isDesktopApp) {
+        this.register(window.clearTimeout.bind(window, window.setTimeout(() => void this.syncDue(), 2 * 60_000)));
+        this.registerInterval(window.setInterval(() => void this.syncDue(), 60 * 60_000));
+      }
     });
+  }
+
+  private dueRunning = false;
+  private loginNoticeShown = false;
+
+  /** Syncs the HuskyCT courses and OneNote sections not synced lately (here or in the browser extension). */
+  private async syncDue() {
+    if (this.dueRunning) return;
+    this.dueRunning = true;
+    try {
+      const res = await syncDue(obsidianSources(this.app, DATA_DIR).adapterFor, 50 * 60_000);
+      // Once per session: the sources' settings have the button to sign in again.
+      if (res.needsLogin.length && !this.loginNoticeShown) {
+        this.loginNoticeShown = true;
+        new Notice(`Pluset: sign in to HuskyCT again so new files keep coming in (${res.needsLogin.join(', ')}). Open the class’s HuskyCT source in Pluset’s settings.`, 15_000);
+      }
+    } catch (e) {
+      console.warn('Pluset: background sync skipped:', e);
+    } finally {
+      this.dueRunning = false;
+    }
   }
 
   override onunload() {

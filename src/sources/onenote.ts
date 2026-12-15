@@ -3,8 +3,9 @@
 // so pages that are mostly ink come in looking like they do in OneNote. Each Sync brings in new
 // pages, re-imports changed ones and drops ones that were deleted. Read-only.
 //
-// Only Obsidian on Windows can reach the OneNote app (obsidian/onenoteBridge.ts). Everywhere
-// else (the browser extension, Obsidian on a Mac, Linux or a phone) this source syncs elsewhere.
+// Obsidian on Windows reaches the OneNote app itself (obsidian/onenoteBridge.ts); the browser
+// extension through the Pluset helper (onenoteHelper.ts). Elsewhere (Obsidian on a Mac, Linux
+// or a phone) this source syncs elsewhere.
 
 import { h } from '../app/dom';
 import { fileToUnit, pdfVersion } from './fileUnits';
@@ -143,7 +144,7 @@ async function syncSections(bridge: OneNoteBridge, space: string, sourceId: stri
 }
 
 /** Where OneNote syncs, said wherever it can't. */
-export const ONENOTE_IN_OBSIDIAN = 'OneNote syncs in Obsidian on your Windows computer, where the OneNote app is: set it up and sync it there. What it brings in shows up here.';
+export const ONENOTE_ELSEWHERE = 'OneNote syncs on your Windows computer, where the OneNote app is: in Obsidian there, or in the Pluset browser extension. What it brings in shows up here.';
 
 const QUIET_EVERY = 10 * 60_000; // checking on its own: at most every 10 minutes
 let lastQuiet = 0;
