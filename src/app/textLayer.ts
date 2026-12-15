@@ -3,6 +3,7 @@
 // src/sources/fileUnits.ts). Speaker notes open from an icon beside the slide.
 
 import { getAsset } from '../core/assets';
+import { whenNear } from '../core/nearby';
 import type { TextLayer } from '../sources/fileUnits';
 
 const FONT = 'sans-serif';
@@ -18,14 +19,17 @@ function measure(text: string): number {
 
 const loaded = new Map<string, Promise<TextLayer | null>>();
 
+/** The pages' words, the last few dozen kept (a textbook has hundreds of pages). */
 function load(url: string): Promise<TextLayer | null> {
   let p = loaded.get(url);
-  if (!p) {
+  if (p) loaded.delete(url); // to the end: used last
+  else {
     p = getAsset(url)
       .then(async (blob) => (blob ? (JSON.parse(await blob.text()) as TextLayer) : null))
       .catch(() => null);
-    loaded.set(url, p);
   }
+  loaded.set(url, p);
+  while (loaded.size > 40) loaded.delete(loaded.keys().next().value!);
   return p;
 }
 
@@ -142,9 +146,23 @@ export function setUpSlide(body: HTMLElement, notesColumn: boolean): void {
   page.append(img);
   const url = img.dataset.textLayer;
   if (url) {
-    void load(url).then((layer) => {
-      if (layer?.items.length) page.append(layerEl(layer));
-    });
+    // Laid over the page only while it's near the reading position: a page's words are
+    // hundreds of elements, too many to keep for every page of a long PDF.
+    let wanted = false;
+    whenNear(
+      page,
+      () => {
+        if (wanted) return;
+        wanted = true;
+        void load(url).then((layer) => {
+          if (wanted && layer?.items.length && !page.querySelector(':scope > .text-layer')) page.append(layerEl(layer));
+        });
+      },
+      () => {
+        wanted = false;
+        page.querySelector(':scope > .text-layer')?.remove();
+      },
+    );
   }
 
   const notes = body.querySelector<HTMLElement>(':scope > .slide-notes');

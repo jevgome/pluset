@@ -4,6 +4,7 @@
 // "asset:<class>/<file>" URLs.
 
 import { paths } from './layout';
+import { whenNear } from './nearby';
 import { dataStore } from './store';
 
 export const ASSET_PREFIX = 'asset:';
@@ -74,17 +75,88 @@ export async function deleteAssets(urls: string[]): Promise<void> {
   for (const path of urls.map(assetPath)) if (path) await dataStore().remove(path);
 }
 
-const objectUrls = new Map<string, Promise<string>>();
+type ObjectUrl = { url: Promise<string>; users: number; timer?: ReturnType<typeof setTimeout> };
+const objectUrls = new Map<string, ObjectUrl>();
 
-/** A displayable URL for `url`: object URLs for assets, anything else unchanged. */
+/** An object URL for stored image `url`, kept until as many release()s as acquire()s. */
+function acquire(url: string): Promise<string> {
+  let o = objectUrls.get(url);
+  if (!o) {
+    o = { url: getAsset(url).then((b) => (b ? URL.createObjectURL(b) : '')).catch(() => ''), users: 0 };
+    objectUrls.set(url, o);
+  }
+  o.users++;
+  clearTimeout(o.timer);
+  return o.url;
+}
+
+/** Done with an acquire()d URL: its image's bytes are let go shortly after its last user. */
+function release(url: string): void {
+  const o = objectUrls.get(url);
+  if (!o || --o.users > 0) return;
+  o.timer = setTimeout(() => {
+    if (o.users > 0 || objectUrls.get(url) !== o) return;
+    objectUrls.delete(url);
+    void o.url.then((u) => u && URL.revokeObjectURL(u));
+  }, 30_000);
+}
+
+/** A displayable URL for `url`: object URLs for assets (kept), anything else unchanged. */
 export function displayUrl(url: string): Promise<string> {
   if (!isAssetUrl(url)) return Promise.resolve(url);
-  let p = objectUrls.get(url);
-  if (!p) {
-    p = getAsset(url).then((b) => (b ? URL.createObjectURL(b) : ''));
-    objectUrls.set(url, p);
+  return acquire(url);
+}
+
+/**
+ * Shows stored image `img` (its "asset:" URL in data-asset) while it's within a few screens of
+ * the reading position, and lets its picture go when it's far away, so a long item (a textbook's
+ * hundreds of pages) doesn't hold every picture at once. Its width and height keep its place.
+ */
+const held = new WeakMap<HTMLImageElement, string>();
+
+function letGo(img: HTMLImageElement): void {
+  const src = held.get(img);
+  if (src === undefined) return;
+  held.delete(img);
+  delete img.dataset.held;
+  release(src);
+}
+
+/** Points `img` at its stored image (data-asset) now. Resolves once it's set. */
+async function show(img: HTMLImageElement): Promise<void> {
+  const src = img.dataset.asset;
+  if (!src || held.get(img) === src) return;
+  letGo(img);
+  held.set(img, src);
+  img.dataset.held = '1';
+  const u = await acquire(src);
+  if (u && held.get(img) === src && img.src !== u) img.src = u;
+}
+
+/**
+ * Shows stored image `img` (its "asset:" URL in data-asset) while it's within a few screens of
+ * the reading position, and lets its picture go when it's far away, so a long item (a textbook's
+ * hundreds of pages) doesn't hold every picture at once. Its width and height keep its place.
+ * `now`: shows it now too, without waiting to hear it's near.
+ */
+function showWhenNear(img: HTMLImageElement, now = false): Promise<void> {
+  if (img.dataset.watched) {
+    // Watched already: if it held another image, it shows this one instead.
+    return now || held.has(img) ? show(img) : Promise.resolve();
   }
-  return p;
+  img.dataset.watched = '1';
+  whenNear(
+    img,
+    () => void show(img),
+    () => {
+      if (!held.has(img)) return;
+      // Kept the size it has now, so nothing around it moves.
+      if (img.naturalWidth && img.naturalHeight) img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+      img.removeAttribute('src');
+      letGo(img);
+    },
+  );
+  return now ? show(img) : Promise.resolve();
 }
 
 /**
@@ -97,9 +169,7 @@ export async function readyImages(imgs: HTMLImageElement[], maxWait = 400): Prom
       const src = img.dataset.asset ?? img.getAttribute('src') ?? '';
       if (!isAssetUrl(src)) return img.decode().catch(() => {});
       img.dataset.asset = src;
-      const url = await displayUrl(src);
-      if (!url) return;
-      if (img.src !== url) img.src = url;
+      await showWhenNear(img, true);
       await img.decode().catch(() => {});
     }),
   );
@@ -117,9 +187,7 @@ export function watchAssetImages(root: Node = document.documentElement): () => v
     if (!isAssetUrl(src)) return;
     img.dataset.asset = src;
     img.removeAttribute('src');
-    void displayUrl(src).then((u) => {
-      if (u && img.src !== u) img.src = u; // readyImages may have set it already
-    });
+    showWhenNear(img);
   };
   const scan = (n: Node) => {
     if (n instanceof HTMLImageElement) fix(n);

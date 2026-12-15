@@ -254,6 +254,9 @@ async function pdfPage(doc: PdfDoc, n: number): Promise<{ image: Blob | null; li
   // (with the default, a sync stalls while you're on another tab).
   await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport, intent: 'print' }).promise;
   const image = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+  // Its pixels let go now, not whenever the garbage collector gets to it: a long PDF's pages
+  // would otherwise pile up (several MB each) and run the app out of memory.
+  canvas.width = canvas.height = 0;
   const layer = textLayer(content, base);
   page.cleanup();
   return { image, lines: lines.filter(Boolean), layer };
