@@ -82,9 +82,10 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .hint { margin: 0; color: var(--muted); font-size: 13px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 
-/* Text boxes and pickers, Tickbox style: a light frame that rings in the accent while typing. */
-.field input, .practice-start select, .ai-settings select, .gen-start select, .cs-panel select, .cs-toolbar select,
-.class-row select, .wiz .field input[type='text'], .wiz textarea, .src-form input, .src-form textarea,
+/* Text boxes and pickers, Tickbox style: a light frame that rings in the accent while typing.
+   (Not checkboxes: framed and filled like a text box, a ticked one looks empty.) */
+.field input:not([type='checkbox']):not([type='radio']), .practice-start select, .ai-settings select, .gen-start select, .cs-panel select, .cs-toolbar select,
+.class-row select, .wiz .field input[type='text'], .wiz textarea, .src-form input:not([type='checkbox']):not([type='radio']), .src-form textarea,
 .zy-practice__slot input, .zy-practice__slot select {
   font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 8px;
   background: var(--bg); color: var(--text); outline: none; height: auto;
@@ -471,7 +472,7 @@ button.link-button--danger { color: var(--error); }
 
 .wiz { display: flex; flex-direction: column; gap: 14px; max-width: 760px; }
 .wiz h3 { margin: 0; }
-.wiz .field input[type='text'], .wiz textarea, .src-form input, .src-form textarea { width: 100%; }
+.wiz .field input[type='text'], .wiz textarea, .src-form input:not([type='checkbox']):not([type='radio']), .src-form textarea { width: 100%; }
 .wiz-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 4px; }
 .wiz-card { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; cursor: pointer; background: var(--surface); transition: background-color 0.12s, border-color 0.12s; }
 .wiz-card:hover { background: var(--hover); }
@@ -488,7 +489,7 @@ button.link-button--danger { color: var(--error); }
 .wiz-form legend { font-weight: 700; padding: 0 4px; }
 .src-form { display: flex; flex-direction: column; gap: 8px; }
 .src-form button { align-self: flex-start; }
-.src-form input[type='checkbox'], .src-form input[type='radio'] { width: auto; padding: 0; flex: none; }
+.src-form input[type='checkbox'], .src-form input[type='radio'] { width: 16px; height: 16px; padding: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
 .src-folder { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .src-folder__name { font-size: 0.9375rem; overflow-wrap: anywhere; }
 .src-sections { display: flex; flex-direction: column; gap: 4px; }

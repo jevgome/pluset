@@ -23,6 +23,13 @@
   --participation: var(--color-blue);
   --challenge: var(--color-orange);
   --animation: var(--color-purple);
+  /* Obsidian draws checkboxes itself, with a faint frame: Pluset's are a clear size and frame. */
+  --checkbox-size: 16px;
+  --checkbox-border-color: var(--text-muted);
+  --checkbox-border-color-hover: var(--text-normal);
+  --checkbox-color: var(--interactive-accent);
+  --checkbox-color-hover: var(--interactive-accent-hover);
+  --checkbox-marker-color: var(--text-on-accent);
   padding: 0 !important;
   overflow: hidden !important;
   background: var(--bg);
