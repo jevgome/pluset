@@ -1,6 +1,5 @@
-// Sources without automatic sync yet. Their settings are saved now (so the class
-// remembers where its notes live, and automatic sync can use them once built);
-// meanwhile their content comes in through Add files.
+// Sources without automatic sync: "Something else" (its description is saved with the class, so
+// automatic collection can be added for it later) and the files added by hand.
 
 import { h } from '../app/dom';
 import type { SourceAdapter } from './types';
@@ -31,22 +30,6 @@ function fieldsForm(fields: FieldSpec[], note: string) {
     );
   };
 }
-
-const planned = (kind: string, label: string, description: string, fields: FieldSpec[]): SourceAdapter<Record<string, string>> => ({
-  kind,
-  label,
-  description,
-  status: 'planned',
-  choosable: true,
-  defaults: () => Object.fromEntries(fields.map((f) => [f.key, ''])),
-  form: fieldsForm(fields, `Automatic sync from ${label} is coming in a later update. Save where the notes are now; until then, add them with “Add files”.`),
-  summary: (c) => fields.map((f) => c[f.key]).filter(Boolean).join(' · ') || 'not connected yet',
-  sync: async () => ({ added: 0, updated: 0, failed: [], message: `Automatic sync from ${label} isn’t available yet. Use “Add files” to bring the notes in for now.` }),
-});
-
-export const onenoteAdapter = planned('onenote', 'OneNote', 'A OneNote notebook (class notebook or your own), opened with your UConn account.', [
-  { key: 'notebookUrl', label: 'Notebook link (optional)', placeholder: 'Paste the notebook or section link from OneNote for the web' },
-]);
 
 export const customAdapter: SourceAdapter<Record<string, string>> = {
   kind: 'custom',

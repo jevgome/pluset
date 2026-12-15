@@ -1,4 +1,4 @@
-// The kinds of sources in Obsidian. Notes in the vault sync here; zyBooks and HuskyCT need the
+// The kinds of sources in Obsidian. Notes in the vault, and OneNote on Windows, sync here; zyBooks and HuskyCT need the
 // browser's logins, so they sync in the Pluset browser extension and what they bring in shows up
 // here. Their settings are made there too: here they show what's set.
 
@@ -8,8 +8,10 @@ import { removeSource } from '../src/app/classes';
 import { sourceWizards } from '../src/app/classWizard';
 import { h } from '../src/app/dom';
 import type { SourcesFeature } from '../src/app/shell';
-import { customAdapter, filesAdapter, onenoteAdapter } from '../src/sources/simple';
+import { ONENOTE_IN_OBSIDIAN, onenoteAdapter } from '../src/sources/onenote';
+import { customAdapter, filesAdapter } from '../src/sources/simple';
 import type { SourceAdapter } from '../src/sources/types';
+import { onenoteBridge } from './onenoteBridge';
 import { vaultFolderAdapter } from './vaultFolder';
 
 type Config = Record<string, string | undefined>;
@@ -53,7 +55,8 @@ const huskyct = inExtension(
 );
 
 export function obsidianSources(app: App, dataDir: string): SourcesFeature {
-  const adapters = [zybooks, onenoteAdapter, vaultFolderAdapter(app, dataDir), huskyct, customAdapter, filesAdapter] as SourceAdapter[];
+  const onenote = onenoteAdapter(onenoteBridge(), ONENOTE_IN_OBSIDIAN);
+  const adapters = [zybooks, onenote, vaultFolderAdapter(app, dataDir), huskyct, customAdapter, filesAdapter] as SourceAdapter[];
   const unknown = { ...customAdapter, kind: 'unknown', label: 'Unknown source', choosable: false } as SourceAdapter;
   const adapterFor = (kind: string) => adapters.find((a) => a.kind === kind) ?? { ...unknown, kind };
   return {

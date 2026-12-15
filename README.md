@@ -16,7 +16,7 @@ except to the sites it collects from and to the AI provider you choose.
 - [x] Milestone 5: classes with pluggable sources (zyBooks, file upload, custom)
 - [x] Milestone 6: markdown folder source (Obsidian vaults too), synced automatically
 - [x] Milestone 7: HuskyCT (Blackboard) course files, synced automatically
-- [ ] Next: automatic sync for OneNote
+- [x] Milestone 8: OneNote sections (handwriting included), synced from the OneNote app on Windows
 
 ## Build
 
@@ -66,7 +66,14 @@ problems, summaries, cheat sheets and practice history.
      HuskyCT login, re-imports files the instructor changed and drops ones they removed. Other
      files (old .ppt, videos) are listed as skipped. Pluset only reads from HuskyCT. It also checks
      on its own when you open the class (at most every 30 minutes).
-   - **OneNote**: automatic sync is coming in the next update. Save where the notes are now, and add them with **Add files** meanwhile.
+   - **OneNote**: syncs in Obsidian on your Windows computer, from the OneNote desktop app (the
+     one in Microsoft 365, or OneNote 2016) with the class's notebook open in it. Settings list
+     the open notebooks; tick the sections with the class's notes. **Sync** has OneNote export
+     each page as a PDF, so handwriting and drawings come in exactly as OneNote shows them (each
+     page becomes one item: a picture of every printed page plus its typed text). Later syncs
+     redo only the pages you changed and drop the ones you deleted; Obsidian also checks on its
+     own when you open the class (at most every 10 minutes). Pluset never changes your notebooks.
+     Handwriting isn't turned into text: the AI reads it from the page pictures.
    - **Something else**: describe where the notes live (saved with the class, so automatic
      collection can be added for it later) and add them with **Add files**.
 2. **Add files** takes PDF, PowerPoint (.pptx), Word (.docx), markdown, text and image files,

@@ -2,13 +2,14 @@
 
 import { folderAdapter } from './folder';
 import { huskyctAdapter } from './huskyct';
-import { customAdapter, filesAdapter, onenoteAdapter } from './simple';
+import { ONENOTE_IN_OBSIDIAN, onenoteAdapter } from './onenote';
+import { customAdapter, filesAdapter } from './simple';
 import type { SourceAdapter } from './types';
 import { zybooksAdapter } from './zybooks';
 
 export const ADAPTERS: SourceAdapter<never>[] = [
   zybooksAdapter,
-  onenoteAdapter,
+  onenoteAdapter(null, ONENOTE_IN_OBSIDIAN), // syncs in Obsidian on Windows, next to the OneNote app
   folderAdapter,
   huskyctAdapter,
   customAdapter, // always offered, for anything not built yet
