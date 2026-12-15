@@ -15,6 +15,10 @@ export interface BookImage {
   /** e.g. "Figure 8.5.1" */
   label: string;
   caption: string;
+  /** The section (or item) it's in, e.g. "8.5". */
+  section: string;
+  /** How much text goes with it (the slide's or page's own text): little means the picture carries it, e.g. handwriting. */
+  textChars: number;
 }
 
 export interface BookContext {
@@ -67,6 +71,7 @@ async function blockText(b: Block, section: Section, example: ExampleMaker | nul
     case 'container': {
       if (b.variant === 'Video') return '';
       const title = [b.label ? `${b.variant} ${b.label}` : b.variant, b.caption && plain(b.caption)].filter(Boolean).join(': ');
+      const body = txt(b.body.html);
       if (b.variant === 'Figure' || b.variant === 'Table' || b.variant === 'Slide') {
         b.body.images.forEach((img, i) => {
           if (img.url) {
@@ -75,11 +80,13 @@ async function blockText(b: Block, section: Section, example: ExampleMaker | nul
               url: img.url,
               label: `${b.label ? `${b.variant} ${b.label}` : b.variant}${b.body.images.length > 1 ? ` (image ${i + 1})` : ''}`,
               caption: plain(b.caption),
+              section: sectionLabel(section),
+              textChars: body.trim().length,
             });
           }
         });
       }
-      return `[${title}]\n${txt(b.body.html)}\n[end ${b.variant}]`;
+      return `[${title}]\n${body}\n[end ${b.variant}]`;
     }
     case 'multipleChoice':
       return [

@@ -1,6 +1,7 @@
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { cheatSheetInstructions, cleanSheet, guideContent } from '../src/ai/cheatSheet';
+import { cheatSheetInstructions, cleanSheet, guideContent, pickImages } from '../src/ai/cheatSheet';
+import type { BookImage } from '../src/ai/context';
 import { DEFAULT_SETTINGS } from '../src/ai/settings';
 import { docxXmlToText, zipEntryText, type StudyGuide } from '../src/ai/studyGuide';
 
@@ -94,5 +95,19 @@ describe('cheat sheet', () => {
     expect(text).toContain('study guide decides');
     expect(text).toContain('"Part B only"');
     expect(text).toContain('4 narrow columns');
+  });
+});
+
+describe('cheat sheet pictures', () => {
+  const img = (id: string, textChars: number, url = `asset:${id}`): BookImage => ({ id, url, label: `Slide ${id}`, caption: '', section: 'L1', textChars });
+
+  it('sends the pages with the least text (handwriting, scans) first, in reading order', () => {
+    const images = [img('typed1', 900), img('ink1', 0), img('typed2', 1200), img('fig', 40), img('ink2', 3)];
+    expect(pickImages(images, 3).map((i) => i.id)).toEqual(['ink1', 'fig', 'ink2']);
+    expect(pickImages(images).map((i) => i.id)).toEqual(['typed1', 'ink1', 'typed2', 'fig', 'ink2']);
+  });
+
+  it('sends a picture used twice once', () => {
+    expect(pickImages([img('a', 0, 'asset:same'), img('b', 0, 'asset:same')]).map((i) => i.id)).toEqual(['a']);
   });
 });

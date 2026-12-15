@@ -1,12 +1,15 @@
 // Cheat sheets: the AI condenses a study guide and/or captured book sections into a
 // dense, mostly-equations reference (with each equation's assumptions and special
 // cases) meant to fit on two printed pages. Saved locally so they can be reopened.
+// The model also gets the material's pictures when it can read them (figures, slides, and pages
+// of notes: handwriting has no text, so the picture is all there is of it).
 
 import { writeJson } from '../core/dataStore';
 import { paths } from '../core/layout';
 import type { Section } from '../core/model';
 import { dataStore } from '../core/store';
-import { buildBookContext, estimateTokens } from './context';
+import { buildBookContext, estimateTokens, type BookImage } from './context';
+import { fetchImage } from './generate';
 import { AiError, costOf, type AiProvider, type ContentPart, type Usage } from './provider';
 import { modelInfo, type AiSettings } from './settings';
 import type { StudyGuide } from './studyGuide';
@@ -88,7 +91,9 @@ export const CHEAT_SHEET_SCHEMA = {
   },
 };
 
-export const CHEAT_SHEET_SYSTEM = `You make exam cheat sheets for a student from their own course materials: a study guide from their course and/or their course material (textbook sections such as zyBooks, with the book's activities and answers; lecture slides; notes).
+export const CHEAT_SHEET_SYSTEM = `You make exam cheat sheets for a student from their own course materials: a study guide from their course and/or their course material (textbook sections such as zyBooks, with the book's activities and answers; lecture slides; notes, often handwritten).
+
+Pictures of the material may come with it: figures, slides and pages of notes, each labeled with the section it belongs to. They are part of the materials. Read them closely, handwriting included: equations, sketches and worked steps written by hand often appear nowhere in the text, and a page with little or no text is all in its picture.
 
 These materials are the only source you may use. Every equation, definition, concept, assumption, condition and special case you write must come from them, in the book's own notation and terminology. If something isn't in the materials, leave it out, even if you know it to be true.`;
 
@@ -149,6 +154,40 @@ export function readsFiles(settings: AiSettings): boolean {
   return settings.sendImages && (modelInfo(settings, settings.generatorModel)?.vision ?? false);
 }
 
+/** Most pictures one cheat sheet sends, and how many bytes of them (requests are capped at 32 MB). */
+export const CHEAT_MAX_IMAGES = 60;
+const CHEAT_IMAGE_BYTES = 18_000_000;
+
+/**
+ * The pictures worth sending, in reading order: those with the least text first (handwritten
+ * pages, scans, diagrams: what the text doesn't already say), as many as fit.
+ */
+export function pickImages(images: BookImage[], max = CHEAT_MAX_IMAGES): BookImage[] {
+  const seen = new Set<string>();
+  const unique = images.filter((img) => !seen.has(img.url) && (seen.add(img.url), true));
+  const order = new Map(unique.map((img, i) => [img, i]));
+  const chosen = [...unique].sort((a, b) => a.textChars - b.textChars || order.get(a)! - order.get(b)!).slice(0, max);
+  return chosen.sort((a, b) => order.get(a)! - order.get(b)!);
+}
+
+/** The pictures as request content, each after a line saying what it is. */
+async function imageContent(images: BookImage[], signal?: AbortSignal): Promise<{ parts: ContentPart[]; sent: number }> {
+  const fetched = await Promise.all(images.map((img) => fetchImage(img, signal)));
+  const parts: ContentPart[] = [];
+  let bytes = 0;
+  let sent = 0;
+  images.forEach((img, i) => {
+    const part = fetched[i];
+    if (!part || part.type !== 'image') return;
+    const size = Math.ceil((part.data.length * 3) / 4);
+    if (bytes + size > CHEAT_IMAGE_BYTES) return;
+    bytes += size;
+    sent++;
+    parts.push({ type: 'text', text: `[Picture from section ${img.section}: ${img.label}${img.caption ? `: ${img.caption}` : ''}]` }, part);
+  });
+  return { parts, sent };
+}
+
 /** The study guide as request content: the PDF/image itself when the model can read it, otherwise its text. */
 export function guideContent(guide: StudyGuide, settings: AiSettings): ContentPart[] {
   const direct = readsFiles(settings);
@@ -170,18 +209,27 @@ export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatS
   const content: ContentPart[] = [];
   if (req.guide) content.push(...guideContent(req.guide, settings));
   let bookTokens = 0;
+  let pictures = 0;
   if (req.sections.length) {
     onProgress('Reading the sections…');
     const ctx = await buildBookContext(req.sections, null);
     bookTokens = estimateTokens(ctx.text);
+    if (readsFiles(settings) && ctx.images.length) {
+      const chosen = pickImages(ctx.images);
+      onProgress(`Getting ${chosen.length} picture${chosen.length === 1 ? '' : 's'} (figures, slides, note pages)…`);
+      const images = await imageContent(chosen, signal);
+      content.push(...images.parts);
+      pictures = images.sent;
+    }
     content.push({ type: 'text', text: `<book_material>\n${ctx.text}\n</book_material>`, cacheable: true });
   }
   if (signal?.aborted) throw new AiError('cancelled', 'Cancelled.');
   content.push({ type: 'text', text: cheatSheetInstructions({ hasGuide: Boolean(req.guide), sections: labels, focus: req.focus, columns: req.columns }) });
 
   const what = [req.guide && `the study guide`, labels.length && `section${labels.length > 1 ? 's' : ''} ${labels.join(', ')}`].filter(Boolean).join(' and ');
-  const size = bookTokens ? ` (about ${Math.round(bookTokens / 1000)}k tokens of book material)` : '';
-  onProgress(`Writing the cheat sheet from ${what} with ${modelInfo(settings, settings.generatorModel)?.label ?? settings.generatorModel}${size}…`);
+  const size = [bookTokens && `about ${Math.round(bookTokens / 1000)}k tokens of book material`, pictures && `${pictures} picture${pictures === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+  const sizeNote = size ? ` (${size})` : '';
+  onProgress(`Writing the cheat sheet from ${what} with ${modelInfo(settings, settings.generatorModel)?.label ?? settings.generatorModel}${sizeNote}…`);
   const res = await provider.requestJson({
     model: settings.generatorModel,
     system: CHEAT_SHEET_SYSTEM,

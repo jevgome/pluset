@@ -54,7 +54,8 @@ function mixFor(count: number, hasChallenges: boolean) {
   return { numeric, shortAnswer, multipleChoice: count - numeric - shortAnswer };
 }
 
-async function fetchImage(img: BookImage, signal?: AbortSignal): Promise<ContentPart | null> {
+/** A book image as request content (PNG, JPEG, GIF or WebP up to 3.5 MB), or null. */
+export async function fetchImage(img: BookImage, signal?: AbortSignal): Promise<ContentPart | null> {
   try {
     let blob: Blob | null;
     if (isAssetUrl(img.url)) blob = await getAsset(img.url);

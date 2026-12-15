@@ -64,7 +64,7 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
       'section',
       { class: 'zy-gen cs-panel' },
       h('h3', {}, 'Cheat sheet'),
-      h('p', { class: 'hint' }, 'Up to two pages, mostly equations with the assumptions and special cases for using them, plus key definitions and concepts. Written by the AI model chosen in AI settings, only from your study guide and the items you tick in the library.'),
+      h('p', { class: 'hint' }, 'Up to two pages, mostly equations with the assumptions and special cases for using them, plus key definitions and concepts. Written by the AI model chosen in AI settings, only from your study guide and the items you tick in the library, pictures included (handwritten notes, slides, figures) when the model reads images.'),
       h('label', { class: 'field' }, h('span', {}, 'Study guide (PDF, Word, text or image)'), h('span', { class: 'cs-file' }, fileInput, fileStatus)),
       h('div', { class: 'field' }, h('span', {}, 'Class material'), sectionsNote),
       h('label', { class: 'field' }, h('span', {}, 'Cover only'), focusInput),
