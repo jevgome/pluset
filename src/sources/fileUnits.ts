@@ -5,7 +5,7 @@
 
 import { decodeXml, docxXmlToText } from '../ai/studyGuide';
 import { putAsset } from '../core/assets';
-import { pdfjs } from '../core/pdfjs';
+import { pdfjs, pdfResources } from '../core/pdfjs';
 import { isPlaceholderTitle, type Block, type ImageRef, type Section } from '../core/model';
 import { readZip } from '../core/zip';
 import { markdownImageRefs, markdownTitle, markdownToHtml } from './markdown';
@@ -183,7 +183,7 @@ type PdfDoc = import('pdfjs-dist').PDFDocumentProxy;
 
 /** Opens a PDF for `fn`, and closes it after. */
 async function withPdf<T>(data: ArrayBuffer, fn: (doc: PdfDoc) => Promise<T>): Promise<T> {
-  const task = (await pdfjs()).getDocument({ data: new Uint8Array(data) });
+  const task = (await pdfjs()).getDocument({ data: new Uint8Array(data), ...pdfResources() });
   try {
     return await fn(await task.promise);
   } finally {
@@ -279,9 +279,10 @@ async function pdfBlocks(file: File, b: Blocks, onProgress: (m: string) => void)
 
 /**
  * Versioning for a synced PDF whose file fingerprint is `base`: also says how its pages are
- * shown, so PDFs imported before their text was selectable on the page are redone once.
+ * shown, so PDFs are redone once when that gets better: pages3, scanned pages (JBIG2, JPEG 2000)
+ * and fonts a PDF doesn't embed, once drawn blank or missing their writing.
  */
-export const pdfVersion = (base: string, sep = '|') => `${base}${sep}pages2`;
+export const pdfVersion = (base: string, sep = '|') => `${base}${sep}pages3`;
 
 /* ---------- PowerPoint: slide text, speaker notes and pictures, in slide order ---------- */
 

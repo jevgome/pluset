@@ -13,3 +13,14 @@ export function pdfjs(): Promise<PdfJs> {
   })();
   return loading;
 }
+
+/**
+ * Where pdf.js finds what it loads when a PDF needs it (see vite.config.ts): the decoders for
+ * scanned pages (JBIG2, JPEG 2000), colour profiles, and fonts and character maps a PDF doesn't
+ * embed. Absolute, since pdf.js fetches them from its worker. (Obsidian: obsidian/pdfjs.ts.)
+ */
+export function pdfResources() {
+  if (typeof location === 'undefined') return {};
+  const base = `${location.origin}/pdfjs/`;
+  return { wasmUrl: `${base}wasm/`, cMapUrl: `${base}cmaps/`, cMapPacked: true, standardFontDataUrl: `${base}standard_fonts/`, iccUrl: `${base}iccs/` };
+}

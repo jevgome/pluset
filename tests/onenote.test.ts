@@ -8,7 +8,7 @@ import { findSection, itemPaths, onenoteAdapter, pageLabel, pageVersion, section
 vi.mock('obsidian', () => ({ Platform: { isDesktopApp: false, isWin: false } }));
 // Drawing PDF pages needs a canvas: a page's "PDF" here is its text, made into one block.
 vi.mock('../src/sources/fileUnits', () => ({
-  pdfVersion: (base: string) => `${base}|pages2`,
+  pdfVersion: (base: string) => `${base}|pages3`,
   fileToUnit: async (file: File) => ({ label: 'page', title: 'page', assets: [], blocks: [{ kind: 'text', id: 1, caption: '', activityType: null, body: { html: await file.text(), images: [] } }] }),
 }));
 

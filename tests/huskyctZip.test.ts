@@ -21,7 +21,7 @@ vi.mock('../src/huskyct/api', async (orig) => ({
 }));
 // Drawing needs a canvas: a "document" here is its text, made into one block.
 vi.mock('../src/sources/fileUnits', () => ({
-  pdfVersion: (base: string) => `${base}|pages2`,
+  pdfVersion: (base: string) => `${base}|pages3`,
   fileToUnit: async (file: File) => ({ label: 'x', title: file.name, assets: [], blocks: [{ kind: 'text', id: 1, caption: '', activityType: null, body: { html: await file.text(), images: [] } }] }),
 }));
 vi.mock('../src/sources/slideRender', () => ({ slideMode: async () => 'text', slideVersion: (base: string, mode: string) => ({ version: `${base}|${mode}` }) }));

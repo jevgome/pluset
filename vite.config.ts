@@ -19,9 +19,24 @@ function copyPyodide(): Plugin {
   };
 }
 
+/**
+ * pdf.js loads these at run time, when a PDF needs them: the decoders for scanned pages
+ * (JBIG2, JPEG 2000) and colour profiles, and fonts and character maps a PDF doesn't embed.
+ * Without them those pages come out blank or missing their writing.
+ */
+function copyPdfjsResources(): Plugin {
+  return {
+    name: 'copy-pdfjs-resources',
+    apply: 'build',
+    writeBundle() {
+      for (const dir of ['wasm', 'cmaps', 'standard_fonts', 'iccs']) cpSync(`${root}node_modules/pdfjs-dist/${dir}`, `${root}dist/pdfjs/${dir}`, { recursive: true });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [copyPyodide()],
+  plugins: [copyPyodide(), copyPdfjsResources()],
   optimizeDeps: { exclude: ['pyodide'] },
   worker: { format: 'es' },
   build: {

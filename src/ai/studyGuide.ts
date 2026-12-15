@@ -2,7 +2,7 @@
 // or an image) into what the AI request needs: its text, plus the original PDF or
 // image for providers that can read those directly.
 
-import { pdfjs } from '../core/pdfjs';
+import { pdfjs, pdfResources } from '../core/pdfjs';
 import { zipEntryText } from '../core/zip';
 
 export interface StudyGuide {
@@ -62,7 +62,7 @@ export async function readStudyGuide(file: File): Promise<StudyGuide> {
 }
 
 async function pdfText(bytes: Uint8Array): Promise<{ text: string; pages: number }> {
-  const task = (await pdfjs()).getDocument({ data: bytes });
+  const task = (await pdfjs()).getDocument({ data: bytes, ...pdfResources() });
   const doc = await task.promise;
   try {
     const out: string[] = [];
