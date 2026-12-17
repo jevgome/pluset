@@ -55,8 +55,17 @@ export interface StoredCheatSheet {
   focus: string;
   paper: Paper;
   columns: number;
+  /** The most printed pages it may take (sheets saved before this was a choice: 2). */
+  maxPages?: number;
+  /** Downloads include the pages past maxPages too. */
+  includeOver?: boolean;
   sheet: CheatSheetContent;
 }
+
+/** Page limits offered, and the default. */
+export const PAGE_CHOICES = [1, 2, 3, 4, 5, 6];
+export const DEFAULT_PAGES = 2;
+export const sheetPages = (s: { maxPages?: number }) => s.maxPages ?? DEFAULT_PAGES;
 
 const ITEM_SCHEMA = {
   type: 'object',
@@ -102,9 +111,13 @@ export interface CheatSheetPlan {
   sections: string[];
   focus: string;
   columns: number;
+  /** The most printed pages (default 2). */
+  pages?: number;
 }
 
 export function cheatSheetInstructions(plan: CheatSheetPlan): string {
+  const n = plan.pages ?? DEFAULT_PAGES;
+  const pagesText = n === 1 ? 'one page' : `${['two', 'three', 'four', 'five', 'six'][n - 2] ?? n} pages`;
   const books = plan.sections.length > 1 ? 's' : '';
   const scope = plan.hasGuide
     ? `The study guide sets the main topics: cover every topic it lists${plan.sections.length ? ', using the book sections for the equations, definitions and conditions behind each topic' : ''}. If it is a practice exam or a problem set, include every equation, definition and condition needed to solve its problems. ${plan.sections.length ? `With room left, add other important equations from section${books} ${plan.sections.join(', ')} that bear on the same topics; the guide's topics come first.` : ''}`.trim()
@@ -113,7 +126,7 @@ export function cheatSheetInstructions(plan: CheatSheetPlan): string {
   const focus = plan.focus.trim()
     ? `\n\nThe student's instructions for this sheet: "${plan.focus.trim()}". Follow them; where they differ from the guidance above or below on what to cover or how to arrange it, they win. Still use only the materials.`
     : '';
-  return `Make a cheat sheet that prints on at most two pages (${plan.columns} narrow columns per page, small font).
+  return `Make a cheat sheet that prints on at most ${pagesText} (${plan.columns} narrow columns per page, small font).
 
 ${scope}${focus}
 
@@ -124,7 +137,7 @@ What goes on it:
 - definitions and concepts only where the study guide lists them or the equations need them (key terms, dimensionless groups, rules of thumb, how to choose between equations). Keep each to one line or two.
 - No examples, derivations, worked problems or filler. Write in terse fragments, not sentences.
 
-Size: it must fit two pages, so be dense and selective. Aim for roughly 50 to 90 items and about 2,500 to 3,500 words in total including math. Prefer more equations with brief conditions over long explanations.
+Size: it must fit ${pagesText}, so be dense and selective. Aim for roughly ${25 * n} to ${45 * n} items and about ${(1250 * n).toLocaleString('en-US')} to ${(1750 * n).toLocaleString('en-US')} words in total including math. Prefer more equations with brief conditions over long explanations.
 
 Organization: group items by topic in the order of the study guide (or the book), with short group headings. title: a short title for the sheet (course topic or exam name).
 
@@ -140,6 +153,8 @@ export interface CheatSheetRequest {
   sections: Section[];
   focus: string;
   columns: number;
+  /** The most printed pages (default 2). */
+  pages?: number;
   settings: AiSettings;
   provider: AiProvider;
   onProgress: (message: string) => void;
@@ -227,7 +242,7 @@ export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatS
     content.push({ type: 'text', text: `<book_material>\n${ctx.text}\n</book_material>`, cacheable: true });
   }
   if (signal?.aborted) throw new AiError('cancelled', 'Cancelled.');
-  content.push({ type: 'text', text: cheatSheetInstructions({ hasGuide: Boolean(req.guide), sections: labels, focus: req.focus, columns: req.columns }) });
+  content.push({ type: 'text', text: cheatSheetInstructions({ hasGuide: Boolean(req.guide), sections: labels, focus: req.focus, columns: req.columns, pages: req.pages }) });
 
   const what = [req.guide && `the study guide`, labels.length && `section${labels.length > 1 ? 's' : ''} ${labels.join(', ')}`].filter(Boolean).join(' and ');
   const size = [bookTokens && `about ${Math.round(bookTokens / 1000)}k tokens of book material`, pictures && `${pictures} picture${pictures === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
@@ -238,7 +253,8 @@ export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatS
     system: CHEAT_SHEET_SYSTEM,
     content,
     schema: CHEAT_SHEET_SCHEMA,
-    maxTokens: 32_000,
+    // More pages, more to write.
+    maxTokens: (req.pages ?? DEFAULT_PAGES) > 2 ? 64_000 : 32_000,
     effort: 'high',
     signal,
   });

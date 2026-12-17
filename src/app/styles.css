@@ -533,6 +533,7 @@ details.gr-section > :not(summary) { margin-bottom: 8px; }
 .sm-detail input[type='range'] { width: 100%; accent-color: var(--accent); margin: 4px 0 0; }
 .sm-ticks { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); }
 .cs-toolbar [hidden] { display: none; }
+.cs-over-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 0.9rem; align-self: center; }
 
 /* ---------- Classes and sources ---------- */
 

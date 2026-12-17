@@ -225,15 +225,17 @@ Markdown/LaTeX, or an image) and/or tick sections in the library, optionally say
 ("Exam 2 topics only"), and click **Make cheat sheet**. The model chosen in AI settings writes a
 sheet that is mostly equations, each with the assumptions and conditions for using it and its
 special-case forms, plus the key definitions and concepts. It uses only your study guide and the
-ticked sections. The study guide decides which topics go on it, and the sections supply the
-book's equations and conditions. When the model reads images (and **Send figure images and PDFs** is on in AI
+ticked sections. The study guide sets the main topics (for a practice exam: every equation its
+problems need), and the sections supply the book's equations and conditions, plus other important
+ones when there's room. **Instructions** takes anything else you want, and wins over these defaults. When the model reads images (and **Send figure images and PDFs** is on in AI
 settings), it also gets the sections' pictures: figures, slides and pages of notes, so equations
 written by hand in OneNote or on scanned pages make it onto the sheet. Pages with the least text
 (handwriting, scans, diagrams) go first, up to 60 pictures per sheet.
 
-The sheet is laid out on at most two pages (Letter or A4, 3 to 5 columns) at the largest font
-that fits, never below 6 pt. Long equations wrap instead of shrinking. If it still doesn't fit,
-the extra items are marked and left out of downloads; hover over any item and click × to remove
+The sheet is laid out on at most two pages (choose 1 to 6 under **Max pages**; Letter or A4, 3 to 5
+columns) at the largest font that fits, never below 6 pt. Long equations wrap instead of shrinking.
+If it still doesn't fit, the extra pages are marked and left out of downloads, unless you tick
+**Include pages past the limit**; hover over any item and click × to remove
 it, and the rest re-flows. **Download PDF** opens the print dialog (choose "Save as PDF");
 **Download HTML** saves a self-contained file that works offline. Sheets are saved locally and
 can be reopened from **Saved cheat sheets**.

@@ -97,6 +97,17 @@ describe('cheat sheet', () => {
     expect(text).toContain('other important equations from sections 8.4, 8.5');
     expect(text).toContain('instructions for this sheet: "Part B only"');
     expect(text).toContain('4 narrow columns');
+    expect(text).toContain('at most two pages');
+  });
+
+  it('sizes the sheet to the page limit', () => {
+    const one = cheatSheetInstructions({ hasGuide: false, sections: ['1.1'], focus: '', columns: 4, pages: 1 });
+    expect(one).toContain('at most one page');
+    expect(one).toContain('25 to 45 items');
+    const four = cheatSheetInstructions({ hasGuide: false, sections: ['1.1'], focus: '', columns: 4, pages: 4 });
+    expect(four).toContain('at most four pages');
+    expect(four).toContain('100 to 180 items');
+    expect(four).toContain('5,000 to 7,000 words');
   });
 });
 

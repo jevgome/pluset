@@ -1,15 +1,19 @@
 // The cheat sheet maker: pick a study guide and/or sections, have the selected AI
-// model write the sheet, then lay it out on at most two printed pages (shrinking the
-// font as far as stays readable) and download it as a PDF or a standalone HTML file.
+// model write the sheet, then lay it out on at most the chosen number of printed pages (two
+// unless changed; shrinking the font as far as stays readable) and download it as a PDF or a
+// standalone HTML file, with or without what still runs past the limit.
 
 import katex from 'katex';
 import sheetCss from './cheatSheet.css?inline';
 import {
   deleteCheatSheet,
   generateCheatSheet,
+  DEFAULT_PAGES,
   listCheatSheets,
+  PAGE_CHOICES,
   readsFiles,
   saveCheatSheet,
+  sheetPages,
   type CheatItem,
   type Paper,
   type StoredCheatSheet,
@@ -25,7 +29,6 @@ import { downloadFile, escapeHtml, katexCss, printPdf } from './exportDoc';
 /** Font sizes tried when fitting, in points. Below 6 pt gets hard to read. */
 const MAX_PT = 10;
 const MIN_PT = 6;
-const MAX_PAGES = 2;
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -51,6 +54,7 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
   const focusInput = h('input', { type: 'text', placeholder: 'Optional, e.g. "Exam 2 topics only" or "every equation this practice exam needs, plus other key ones from the notes"', spellcheck: 'false' }) as HTMLInputElement;
   const paperSelect = h('select', {}, h('option', { value: 'letter' }, 'Letter'), h('option', { value: 'a4' }, 'A4')) as HTMLSelectElement;
   const colsSelect = h('select', {}, ...[3, 4, 5].map((n) => h('option', { value: String(n), ...(n === 4 ? { selected: '' } : {}) }, `${n} columns`))) as HTMLSelectElement;
+  const pagesSelect = pagesPicker(DEFAULT_PAGES);
   const makeBtn = h('button', { type: 'button' }, 'Make cheat sheet') as HTMLButtonElement;
   const modelNote = h('p', { class: 'hint' });
   const steps = h('ol', { class: 'zy-gen__steps' });
@@ -64,11 +68,11 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
       'section',
       { class: 'zy-gen cs-panel' },
       h('h3', {}, 'Cheat sheet'),
-      h('p', { class: 'hint' }, 'Up to two pages, mostly equations with the assumptions and special cases for using them, plus key definitions and concepts. Written by the AI model chosen in AI settings, only from your study guide and the items you tick in the library, pictures included (handwritten notes, slides, figures) when the model reads images.'),
+      h('p', { class: 'hint' }, 'Up to two pages (or as many as you choose), mostly equations with the assumptions and special cases for using them, plus key definitions and concepts. Written by the AI model chosen in AI settings, only from your study guide and the items you tick in the library, pictures included (handwritten notes, slides, figures) when the model reads images.'),
       h('label', { class: 'field' }, h('span', {}, 'Study guide (PDF, Word, text or image)'), h('span', { class: 'cs-file' }, fileInput, fileStatus)),
       h('div', { class: 'field' }, h('span', {}, 'Class material'), sectionsNote),
       h('label', { class: 'field' }, h('span', {}, 'Instructions'), focusInput),
-      h('div', { class: 'cs-options' }, h('label', { class: 'field' }, h('span', {}, 'Paper'), paperSelect), h('label', { class: 'field' }, h('span', {}, 'Layout'), colsSelect)),
+      h('div', { class: 'cs-options' }, h('label', { class: 'field' }, h('span', {}, 'Paper'), paperSelect), h('label', { class: 'field' }, h('span', {}, 'Layout'), colsSelect), h('label', { class: 'field' }, h('span', {}, 'Max pages'), pagesSelect)),
       h('div', { class: 'cs-actions' }, makeBtn),
       modelNote,
       steps,
@@ -160,7 +164,8 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
     if (settings.provider === 'claude-code') step('Using Claude Code through the Pluset helper. This can take a few minutes.');
     try {
       const columns = Number(colsSelect.value);
-      const res = await generateCheatSheet({ guide, sections, focus: focusInput.value, columns, settings, provider, onProgress: step, signal: controller.signal });
+      const maxPages = Number(pagesSelect.value);
+      const res = await generateCheatSheet({ guide, sections, focus: focusInput.value, columns, pages: maxPages, settings, provider, onProgress: step, signal: controller.signal });
       settle();
       const stored: StoredCheatSheet = {
         id: crypto.randomUUID(),
@@ -172,6 +177,7 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
         focus: focusInput.value.trim(),
         paper: paperSelect.value as Paper,
         columns,
+        maxPages,
         sheet: res.sheet,
       };
       await saveCheatSheet(stored);
@@ -198,6 +204,13 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
   void refreshModel();
   void refreshSaved();
   return { refreshSections: () => void refreshSections() };
+}
+
+/** A select of page limits, `value` chosen. */
+function pagesPicker(value: number): HTMLSelectElement {
+  const select = h('select', {}, ...PAGE_CHOICES.map((n) => h('option', { value: String(n) }, `${n} page${n === 1 ? '' : 's'}`))) as HTMLSelectElement;
+  select.value = String(value);
+  return select;
 }
 
 /* ---------- Sheet view ---------- */
@@ -316,7 +329,7 @@ function fitEquations(root: HTMLElement) {
   }
 }
 
-/** Flows `blocks` into pages at `pt` font size; returns the pages (may be more than MAX_PAGES). */
+/** Flows `blocks` into pages at `pt` font size; returns the pages (may be more than the sheet's limit). */
 function layout(container: HTMLElement, s: StoredCheatSheet, blocks: HTMLElement[], pt: number): HTMLElement[] {
   container.style.setProperty('--cs-font', `${pt}pt`);
   container.replaceChildren();
@@ -341,17 +354,18 @@ function layout(container: HTMLElement, s: StoredCheatSheet, blocks: HTMLElement
   return pages;
 }
 
-/** Largest font size (0.25 pt steps) at which the sheet fits MAX_PAGES pages. */
+/** Largest font size (0.25 pt steps) at which the sheet fits its page limit. */
 function fit(container: HTMLElement, s: StoredCheatSheet, blocks: HTMLElement[]): { pt: number; pages: HTMLElement[] } {
+  const limit = sheetPages(s);
   const steps = Math.round((MAX_PT - MIN_PT) / 0.25);
   const at = (k: number) => MIN_PT + k * 0.25;
-  if (layout(container, s, blocks, at(steps)).length <= MAX_PAGES) return { pt: at(steps), pages: [...container.children] as HTMLElement[] };
+  if (layout(container, s, blocks, at(steps)).length <= limit) return { pt: at(steps), pages: [...container.children] as HTMLElement[] };
   let lo = 0;
   let hi = steps;
-  if (layout(container, s, blocks, at(lo)).length > MAX_PAGES) return { pt: at(lo), pages: [...container.children] as HTMLElement[] };
+  if (layout(container, s, blocks, at(lo)).length > limit) return { pt: at(lo), pages: [...container.children] as HTMLElement[] };
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
-    if (layout(container, s, blocks, at(mid)).length <= MAX_PAGES) lo = mid;
+    if (layout(container, s, blocks, at(mid)).length <= limit) lo = mid;
     else hi = mid;
   }
   const pages = layout(container, s, blocks, at(lo));
@@ -366,13 +380,19 @@ async function showSheet(output: HTMLElement, s: StoredCheatSheet) {
   const colsSelect = h('select', { 'aria-label': 'Columns' }, ...[3, 4, 5].map((n) => h('option', { value: String(n) }, `${n} columns`))) as HTMLSelectElement;
   paperSelect.value = s.paper;
   colsSelect.value = String(s.columns);
+  const pagesSelect = pagesPicker(sheetPages(s));
+  pagesSelect.setAttribute('aria-label', 'Max pages');
+  const overInput = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  overInput.checked = Boolean(s.includeOver);
+  const overToggle = h('label', { class: 'cs-over-toggle', title: 'Download the pages past the limit too' }, overInput, ' Include pages past the limit');
+  overToggle.hidden = true;
   const fitNote = h('p', { class: 'status' });
   const missing = s.sheet.missing_topics.length
     ? h('p', { class: 'status', 'data-tone': 'error' }, `Not covered by your materials (capture those sections to include them): ${s.sheet.missing_topics.join('; ')}`)
     : null;
   const pagesEl = h('div', { class: 'cs-pages' });
   output.replaceChildren(
-    h('div', { class: 'cs-toolbar' }, pdfBtn, htmlBtn, paperSelect, colsSelect),
+    h('div', { class: 'cs-toolbar' }, pdfBtn, htmlBtn, paperSelect, colsSelect, pagesSelect, overToggle),
     fitNote,
     missing ?? '',
     h('p', { class: 'hint' }, 'Download PDF opens the print dialog: choose “Save as PDF” as the destination. Hover over an item and click × to remove it; the rest re-flows to fit.'),
@@ -390,15 +410,22 @@ async function showSheet(output: HTMLElement, s: StoredCheatSheet) {
     await document.fonts.ready;
     const res = fit(pagesEl, s, blocks);
     pt = res.pt;
-    const over = res.pages.slice(MAX_PAGES);
+    const limit = sheetPages(s);
+    const over = res.pages.slice(limit);
+    const limitText = `${limit}-page limit`;
     for (const p of over) {
       p.classList.add('cs-page--over');
-      p.prepend(h('span', { class: 'cs-over-label' }, 'Over the 2-page limit: not included in downloads'));
+      p.prepend(h('span', { class: 'cs-over-label' }, s.includeOver ? `Over the ${limitText}: included in downloads` : `Over the ${limitText}: not included in downloads`));
     }
+    overToggle.hidden = over.length === 0;
     if (over.length) {
       const n = over.reduce((a, p) => a + p.querySelectorAll('.cs-item').length, 0);
+      const items = `${n} item${n === 1 ? '' : 's'}`;
+      const pagesOver = `${over.length} more page${over.length === 1 ? '' : 's'}`;
       fitNote.dataset.tone = 'error';
-      fitNote.textContent = `Too long for two pages even at ${MIN_PT} pt: ${n} item${n === 1 ? '' : 's'} past page ${MAX_PAGES} won’t be downloaded. Remove some items (×), or try 5 columns.`;
+      fitNote.textContent = s.includeOver
+        ? `Too long for ${limit} page${limit === 1 ? '' : 's'} even at ${MIN_PT} pt: downloads include the ${items} past page ${limit} (${pagesOver}). Remove some items (×), raise the page limit, or try 5 columns.`
+        : `Too long for ${limit} page${limit === 1 ? '' : 's'} even at ${MIN_PT} pt: ${items} past page ${limit} won’t be downloaded. Tick “Include pages past the limit” to keep them, remove some items (×), raise the page limit, or try 5 columns.`;
     } else {
       fitNote.dataset.tone = 'ok';
       fitNote.textContent = `Fits on ${res.pages.length} page${res.pages.length === 1 ? '' : 's'} at ${pt} pt.`;
@@ -410,6 +437,14 @@ async function showSheet(output: HTMLElement, s: StoredCheatSheet) {
   });
   colsSelect.addEventListener('change', () => {
     s.columns = Number(colsSelect.value);
+    void saveCheatSheet(s).then(render);
+  });
+  pagesSelect.addEventListener('change', () => {
+    s.maxPages = Number(pagesSelect.value);
+    void saveCheatSheet(s).then(render);
+  });
+  overInput.addEventListener('change', () => {
+    s.includeOver = overInput.checked;
     void saveCheatSheet(s).then(render);
   });
 
@@ -443,7 +478,8 @@ const fileBase = (s: StoredCheatSheet) =>
 
 async function standaloneHtml(s: StoredCheatSheet, pagesEl: HTMLElement, pt: number): Promise<string> {
   const clone = pagesEl.cloneNode(true) as HTMLElement;
-  [...clone.children].slice(MAX_PAGES).forEach((p) => p.remove());
+  if (!s.includeOver) [...clone.children].slice(sheetPages(s)).forEach((p) => p.remove());
+  clone.querySelectorAll('.cs-page--over').forEach((p) => p.classList.remove('cs-page--over'));
   clone.querySelectorAll('.cs-remove, .cs-over-label').forEach((el) => el.remove());
   clone.style.setProperty('--cs-font', `${pt}pt`);
   const size = s.paper === 'a4' ? 'A4' : 'letter';
