@@ -8,7 +8,8 @@
 
 import { watchAiEnabled } from '../ai/enabled';
 import { prefs } from '../core/prefs';
-import { answerSoFar, fileLinks, pageText, readRegion, renderAnswer, type Box } from './dom';
+import { pendingScene, renderScene, SCENE_CSS } from '../scene/view';
+import { answerSoFar, fileLinks, pageText, readRegion, renderAnswer, type Box, type FigureRenderer } from './dom';
 import {
   type AskCapture,
   type AskFiles,
@@ -99,6 +100,7 @@ textarea:focus { outline: 2px solid #4dabf7; outline-offset: 0; }
   textarea { border-color: #444; }
   .btn.secondary { color: #91a7ff; border-color: #91a7ff; }
 }
+${SCENE_CSS}
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...children: (Node | string | null)[]): HTMLElementTagNameMap[K] {
@@ -159,6 +161,8 @@ export interface AskOptions {
   button?: boolean;
   /** Look for files attached to the page when asking about all of it (default true: HuskyCT and zyBooks). */
   files?: boolean;
+  /** How far (px) from the window's top the Ask window must stay, e.g. below an app's own title and tab bar (default 0). */
+  minTop?: () => number;
 }
 
 /** A running Ask overlay. */
@@ -427,13 +431,16 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
       top = box.top + box.height + 12;
       if (top + Math.max(h, 320) > window.innerHeight - 12) top = box.top - Math.max(h, 320) - 12;
     }
+    // Never over the app's own top bar (Obsidian's tabs and window buttons), when there is one.
+    const minTop = () => Math.max(0, opts.minTop?.() ?? 0);
+    const topLimit = minTop();
     if (savedPosition) {
       // Where it was last dragged to, kept on screen.
       pop.style.left = `${Math.max(0, Math.min(savedPosition.left, window.innerWidth - w))}px`;
-      pop.style.top = `${Math.max(0, Math.min(savedPosition.top, window.innerHeight - Math.min(h, 120)))}px`;
+      pop.style.top = `${Math.max(topLimit, Math.min(savedPosition.top, window.innerHeight - Math.min(h, 120)))}px`;
     } else {
       pop.style.left = `${Math.max(12, left)}px`;
-      pop.style.top = `${Math.max(12, Math.min(top, window.innerHeight - Math.max(h, 320) - 12))}px`;
+      pop.style.top = `${Math.max(topLimit + 12, Math.min(top, window.innerHeight - Math.max(h, 320) - 12))}px`;
     }
 
     // Drag by the header.
@@ -443,9 +450,10 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
       const dx = e.clientX - r.left;
       const dy = e.clientY - r.top;
       head.setPointerCapture(e.pointerId);
+      const dragTop = minTop();
       const move = (m: PointerEvent) => {
         pop.style.left = `${Math.max(0, Math.min(window.innerWidth - 60, m.clientX - dx))}px`;
-        pop.style.top = `${Math.max(0, Math.min(window.innerHeight - 40, m.clientY - dy))}px`;
+        pop.style.top = `${Math.max(dragTop, Math.min(window.innerHeight - 40, m.clientY - dy))}px`;
       };
       head.addEventListener('pointermove', move);
       head.addEventListener(
@@ -495,6 +503,14 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
           : { text: '', context: '', images: [], screenshotOnly: true, ...(whole ? { whole: true } : {}) }),
         page: backend.page?.() ?? { title: document.title, url: location.href },
       };
+      // Each figure is drawn once and kept, so redrawing the answer doesn't restart it.
+      const figures = new Map<string, Node>();
+      const figure: FigureRenderer = (src) => {
+        if (src === null) return pendingScene();
+        let f = figures.get(src);
+        if (!f) figures.set(src, (f = renderScene(src)));
+        return f;
+      };
       // Show the answer as it is written, redrawn at most once a frame.
       let latest = '';
       let queued = false;
@@ -503,7 +519,7 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
         queued = false;
         if (finished) return;
         answerEl.className = 'a';
-        answerEl.replaceChildren(renderAnswer(answerSoFar(latest)));
+        answerEl.replaceChildren(renderAnswer(answerSoFar(latest), figure));
       };
       const { done, cancel } = backend.ask(msg, (soFar) => {
         latest = soFar;
@@ -517,14 +533,14 @@ export function startAskWith(backend: AskBackend, opts: AskOptions = {}): AskHan
         const res = await done;
         finished = true;
         answerEl.className = 'a';
-        answerEl.replaceChildren(renderAnswer(res.answer));
+        answerEl.replaceChildren(renderAnswer(res.answer, figure));
         history.push({ question, answer: res.answer });
         input.placeholder = 'Ask a follow-up…';
       } catch (e) {
         finished = true;
         answerEl.className = 'a';
         // Keep whatever had arrived, with the error under it.
-        answerEl.replaceChildren(...(latest ? [renderAnswer(answerSoFar(latest))] : []), el('div', 'error', errorText(e)));
+        answerEl.replaceChildren(...(latest ? [renderAnswer(answerSoFar(latest), figure)] : []), el('div', 'error', errorText(e)));
         input.value = question;
       } finally {
         if (cancelAsk === cancel) cancelAsk = null;

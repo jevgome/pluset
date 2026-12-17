@@ -7,8 +7,10 @@ import type { Block, ChallengeBlock, ChallengeElement, Section } from '../core/m
 import { sectionLabel, titleAddsToLabel } from '../core/model';
 import { challengeTextEl, h, inRows, richEl, typeset, type Child } from './dom';
 import { pagerEl } from './pager';
+import { zoomControl } from './zoom';
 import { setUpSlide } from './textLayer';
 import { practicePanel } from './practice';
+import { zyAnimationEl } from './zyAnimation';
 
 export { h };
 
@@ -117,8 +119,15 @@ function renderBlock(b: Block, section: Section): HTMLElement {
         h('ol', { class: 'zy-questions' }, ...b.questions.map((q) => h('li', {}, richEl(q.prompt)))),
         capturedNote(['accepted answers', 'hints', 'explanations']),
       );
-    case 'animation':
+    case 'animation': {
+      const images = b.images ?? {};
+      // The book's animation to play, with its text description folded away under it.
+      if (b.xml) {
+        const desc = h('details', { class: 'zy-anim-text' }, h('summary', {}, 'Text description'), richEl(b.description || '(No description provided.)', 'zy-anim-desc'));
+        return card('Animation', b.caption, 'animation', zyAnimationEl(b.xml, (id) => images[id] ?? null), desc);
+      }
       return card('Animation', b.caption, 'animation', richEl(b.description || '(No description provided.)', 'zy-anim-desc'));
+    }
     case 'definitionMatch': {
       const sorted = (xs: string[]) => [...xs].sort((a, c) => a.localeCompare(c));
       return card(
@@ -158,14 +167,13 @@ export function summarize(section: Section) {
 export function renderSection(section: Section, { mathLater = false }: { mathLater?: boolean } = {}): HTMLElement {
   const s = summarize(section);
   const title = titleAddsToLabel(sectionLabel(section), section.title) ? `${sectionLabel(section)} ${section.title}` : sectionLabel(section);
-  // A run of pages (slides, a PDF): a page counter with arrows beside the title instead of a summary line.
+  // A run of pages (slides, a PDF): a page counter with arrows in the title header instead of a summary line.
   const pages = section.zyBook ? 0 : section.blocks.filter((b) => b.kind === 'container' && b.variant === 'Slide').length;
   const root = h(
     'article',
     { class: 'zy-section' },
-    pages
-      ? h('h2', { class: 'zy-section__title zy-section__title--paged' }, h('span', { class: 'zy-section__name' }, title), pagerEl(pages))
-      : h('h2', { class: 'zy-section__title' }, title),
+    // The title, then zoom (for the content below), then the page counter for a run of pages.
+    h('h2', { class: 'zy-section__title' }, h('span', { class: 'zy-section__name' }, title), zoomControl(), pages ? pagerEl(pages) : null),
     pages
       ? null
       : h(

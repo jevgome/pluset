@@ -1,7 +1,7 @@
 // The kinds of sources in Obsidian. Notes in the vault, OneNote on Windows and, on a computer,
-// HuskyCT (with a login of Pluset's own: huskyctSession.ts) sync here. zyBooks needs the browser's
-// login, so it syncs in the Pluset browser extension, as HuskyCT does on a phone or tablet; what
-// they bring in shows up here.
+// HuskyCT and zyBooks (each with a login of Pluset's own: huskyctSession.ts, zybooksSession.ts)
+// sync here. On a phone or tablet those two need the browser's login: they sync in the Pluset
+// browser extension, and what they bring in shows up here.
 
 import { Platform, type App } from 'obsidian';
 import { openAddFiles } from '../src/app/addFilesPanel';
@@ -15,6 +15,9 @@ import { ONENOTE_ELSEWHERE, onenoteAdapter } from '../src/sources/onenote';
 import { customAdapter, filesAdapter } from '../src/sources/simple';
 import type { SourceAdapter } from '../src/sources/types';
 import { huskySignIn, huskySignInQuietly, obsidianHuskyAccess } from './huskyctSession';
+import { obsidianZyFetch, obsidianZyLogin } from './zybooksSession';
+import { useZyFetch } from '../src/zybooks/api';
+import { useZyLogin, zybooksAdapter } from '../src/sources/zybooks';
 import { onenoteBridge } from './onenoteBridge';
 import { vaultFolderAdapter } from './vaultFolder';
 
@@ -40,7 +43,7 @@ function inExtension(kind: string, label: string, login: string, description: st
   };
 }
 
-const zybooks = inExtension(
+const zybooksElsewhere = inExtension(
   'zybooks',
   'zyBooks',
   'zyBooks',
@@ -61,10 +64,15 @@ const huskyctElsewhere = inExtension(
 export function obsidianSources(app: App, dataDir: string): SourcesFeature {
   const onenote = onenoteAdapter(onenoteBridge(), ONENOTE_ELSEWHERE);
   let huskyct = huskyctElsewhere as unknown as SourceAdapter;
+  let zybooks = zybooksElsewhere as unknown as SourceAdapter;
   if (Platform.isDesktopApp) {
     useHuskyAccess(obsidianHuskyAccess);
     useHuskySignIn(huskySignIn, huskySignInQuietly);
     huskyct = huskyctAdapter as unknown as SourceAdapter;
+    // zyBooks with a login of Pluset's own, as HuskyCT.
+    useZyFetch(obsidianZyFetch);
+    useZyLogin(obsidianZyLogin);
+    zybooks = zybooksAdapter as unknown as SourceAdapter;
   }
   const adapters = [zybooks, onenote, vaultFolderAdapter(app, dataDir), huskyct, customAdapter, filesAdapter] as SourceAdapter[];
   const unknown = { ...customAdapter, kind: 'unknown', label: 'Unknown source', choosable: false } as SourceAdapter;

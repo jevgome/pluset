@@ -8,7 +8,7 @@ import { HuskyAuthError, myCourses, signedIn, useHuskyAccess } from '../src/husk
 import { syncDue } from '../src/sources/dueSync';
 import { markSynced, syncedWithin } from '../src/sources/syncLock';
 import type { SourceAdapter, SyncResult } from '../src/sources/types';
-import { parseSetCookie, userAgent } from '../obsidian/huskyctSession';
+import { parseSetCookie, userAgent } from '../obsidian/electronSession';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 

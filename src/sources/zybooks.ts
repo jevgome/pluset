@@ -6,6 +6,21 @@ import { h } from '../app/dom';
 import { captureZySection, type ZyConfig } from './zybooksCapture';
 import type { SourceAdapter, SyncResult } from './types';
 
+/**
+ * Where the zyBooks login comes from. In the browser: an open zyBooks tab. In Obsidian: a zyBooks
+ * login of Pluset's own (obsidian/zybooksSession.ts), signed into once in a zyBooks window.
+ */
+export interface ZyLogin {
+  /** The login tokens, and the tab they came from (the browser). Throws with what to do when there's none. */
+  tokens(): Promise<{ tokens: string[]; tabId?: number }>;
+  /** Shows a zyBooks window to sign in: whether the student did, and the book open in it then, if any. */
+  signIn?(): Promise<{ signedIn: boolean; book: string | null }>;
+}
+let login: ZyLogin = { tokens: () => findZySession() };
+export function useZyLogin(l: ZyLogin): void {
+  login = l;
+}
+
 const MAX_CHAPTERS = 60;
 const MAX_SECTIONS = 80;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -16,8 +31,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * addresses the zyBooks page used for what it shows, and the fields of a section in the table of
  * contents (their names, and the values of the ones that look like IDs or numbers).
  */
-async function cantFetchSections(tabId: number, sample: Record<string, unknown> | undefined): Promise<string> {
-  const seen = await zyRequestsInTab(tabId).catch(() => [] as string[]);
+async function cantFetchSections(tabId: number | undefined, sample: Record<string, unknown> | undefined): Promise<string> {
+  const seen = tabId === undefined ? [] : await zyRequestsInTab(tabId).catch(() => [] as string[]);
   const fields = sample
     ? Object.entries(sample)
         .map(([k, v]) => (/id$|number|^id|code|guid/i.test(k) && (typeof v === 'string' || typeof v === 'number') ? `${k}=${v}` : k))
@@ -27,9 +42,13 @@ async function cantFetchSections(tabId: number, sample: Record<string, unknown> 
     'zyBooks lists this book’s sections but won’t return them at the address Pluset asks for (each answers HTTP 404). zyBooks may have changed how its pages load sections.',
     seen.length
       ? `What the zyBooks page asked for: ${seen.slice(-25).join(' | ')}`
-      : 'To see how zyBooks loads a section: open any section of the book in the zyBooks tab, reload that page, then sync again.',
+      : tabId === undefined
+        ? ''
+        : 'To see how zyBooks loads a section: open any section of the book in the zyBooks tab, reload that page, then sync again.',
     `A section’s fields in the table of contents: ${fields}.`,
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export const zybooksAdapter: SourceAdapter<ZyConfig> = {
@@ -46,13 +65,31 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
     const book = h('input', { type: 'text', placeholder: 'e.g. UCONNME2250VivonaFall2026', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
     book.value = c.book;
     const status = h('p', { class: 'status' });
-    const fill = h('button', { type: 'button', class: 'secondary' }, 'Fill in from my open zyBooks tab') as HTMLButtonElement;
+    const fill = h('button', { type: 'button', class: 'secondary' }, login.signIn ? 'Sign in to zyBooks' : 'Fill in from my open zyBooks tab') as HTMLButtonElement;
     const set = () => {
       c = { book: book.value.trim() };
       onChange(c);
     };
     book.addEventListener('input', set);
     fill.addEventListener('click', async () => {
+      if (login.signIn) {
+        fill.disabled = true;
+        status.textContent = 'Sign in in the zyBooks window that opened, then open your book there: the window closes once you’re in.';
+        status.dataset.tone = 'info';
+        try {
+          const got = await login.signIn();
+          if (got.book) book.value = got.book;
+          set();
+          status.textContent = got.signedIn ? `Signed in to zyBooks${got.book ? `: ${got.book}` : ''}.` : 'The zyBooks window was closed before you signed in.';
+          status.dataset.tone = got.signedIn ? 'ok' : 'error';
+        } catch (e) {
+          status.textContent = message(e);
+          status.dataset.tone = 'error';
+        } finally {
+          fill.disabled = false;
+        }
+        return;
+      }
       status.textContent = 'Looking for a zyBooks tab…';
       status.dataset.tone = 'info';
       try {
@@ -69,7 +106,13 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
     return h(
       'div',
       { class: 'src-form' },
-      h('p', { class: 'hint' }, 'Log into zyBooks in another tab and open your book, then fill in the book code from it. Sync captures the whole book.'),
+      h(
+        'p',
+        { class: 'hint' },
+        login.signIn
+          ? 'Sign in to zyBooks here once (Pluset remembers it) and open your book in that window, or type its code (it’s in the book’s address, after /zybook/). Sync captures the whole book.'
+          : 'Log into zyBooks in another tab and open your book, then fill in the book code from it. Sync captures the whole book.',
+      ),
       h('label', { class: 'field' }, h('span', {}, 'Book code'), book),
       fill,
       status,
@@ -81,15 +124,19 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
     if (!book) return { added: 0, updated: 0, failed: [], message: 'Add the book code in this source’s settings first.', needsSetup: true };
 
     onProgress('Looking for your zyBooks login…');
-    // Pluset asks zyBooks with the login of an open zyBooks tab: without one, zyBooks shows nothing.
+    // Pluset asks zyBooks with the student's login (an open zyBooks tab's, or Pluset's own in Obsidian).
     let tokens: string[];
-    let tabId: number;
+    let tabId: number | undefined;
+    const signInHint = 'Sign in to zyBooks: open this source’s Settings and use “Sign in to zyBooks”.';
     try {
-      ({ tokens, tabId } = await findZySession());
+      ({ tokens, tabId } = await login.tokens());
     } catch (e) {
-      return { added: 0, updated: 0, failed: [], message: `${message(e)} Pluset uses that tab’s login to capture the book.` };
+      return { added: 0, updated: 0, failed: [], message: login.signIn ? `${message(e)} ${signInHint}` : `${message(e)} Pluset uses that tab’s login to capture the book.`, needsLogin: !!login.signIn, needsSetup: !!login.signIn };
     }
-    if (!tokens.length) return { added: 0, updated: 0, failed: [], message: 'Pluset couldn’t find your zyBooks login in the open zyBooks tab. Reload that tab, check you’re logged in, then sync again.' };
+    if (!tokens.length)
+      return login.signIn
+        ? { added: 0, updated: 0, failed: [], message: `Pluset isn’t signed in to zyBooks. ${signInHint}`, needsLogin: true, needsSetup: true }
+        : { added: 0, updated: 0, failed: [], message: 'Pluset couldn’t find your zyBooks login in the open zyBooks tab. Reload that tab, check you’re logged in, then sync again.' };
     const res: SyncResult = { added: 0, updated: 0, failed: [] };
     let failedInARow = 0;
     let stop = false;
@@ -105,7 +152,7 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
       } catch (e) {
         if (e instanceof NotFoundError) return 'gone';
         if (e instanceof AuthError) {
-          res.failed.push(`${message(e)} (zyBooks answered: ${lastAttempts() || 'nothing'})`);
+          res.failed.push(`${login.signIn ? `zyBooks wants you to sign in again. ${signInHint}` : message(e)} (zyBooks answered: ${lastAttempts() || 'nothing'})`);
           stop = true;
         } else {
           res.failed.push(`${ch}.${sec}: ${message(e)}`);
@@ -125,7 +172,7 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
     try {
       contents = await fetchBookChapters(book, tokens);
     } catch (e) {
-      if (e instanceof AuthError) return { ...res, message: `${message(e)} (zyBooks answered: ${lastAttempts() || 'nothing'})`, needsLogin: true };
+      if (e instanceof AuthError) return { ...res, message: `${login.signIn ? `zyBooks wants you to sign in again. ${signInHint}` : message(e)} (zyBooks answered: ${lastAttempts() || 'nothing'})`, needsLogin: true, needsSetup: !!login.signIn };
       contentsError = `${message(e)}${lastAttempts() ? ` (zyBooks answered: ${lastAttempts()})` : ''}`;
     }
     if (contents?.some((c) => c.sections.length)) {

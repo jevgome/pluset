@@ -69,6 +69,10 @@ export interface AnimationBlock extends BlockBase {
   kind: 'animation';
   /** zyBooks' step-by-step text description of the animation. */
   description: string;
+  /** The animation itself, as zyAnimator saved it (XML), to play it as the book does. */
+  xml?: string;
+  /** Its pictures' addresses, by id. */
+  images?: Record<string, string>;
 }
 
 export interface DefinitionMatchBlock extends BlockBase {

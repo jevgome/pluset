@@ -52,7 +52,7 @@ export default class PlusetPlugin extends Plugin {
     // (give it a hotkey in Settings → Hotkeys) works anywhere, notes included.
     this.addCommand({ id: 'ask', name: 'Ask about part of the screen', callback: () => this.ask?.select() });
     this.app.workspace.onLayoutReady(() => {
-      this.ask = startAskWith(obsidianAskBackend(this.app), { files: false });
+      this.ask = startAskWith(obsidianAskBackend(this.app), { files: false, minTop: obsidianTopBar });
       this.showAsk();
       this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.showAsk()));
       this.registerEvent(this.app.workspace.on('layout-change', () => this.showAsk()));
@@ -213,4 +213,17 @@ export default class PlusetPlugin extends Plugin {
       }
     }, 5000);
   }
+}
+
+/**
+ * Where Obsidian's top bar ends: the title bar and the top row of tab headers (which also holds the
+ * window's buttons when Obsidian draws its own frame). The Ask window is kept below it.
+ */
+function obsidianTopBar(): number {
+  let bottom = 0;
+  for (const bar of document.querySelectorAll('.titlebar, .workspace-tabs.mod-top > .workspace-tab-header-container')) {
+    const r = bar.getBoundingClientRect();
+    if (r.height > 0 && r.top < 80) bottom = Math.max(bottom, r.bottom);
+  }
+  return bottom;
 }

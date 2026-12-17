@@ -5,6 +5,7 @@
 import { AiError, type ContentPart } from '../ai/provider';
 import { createProvider, loadSettings, modelInfo } from '../ai/settings';
 import { toBase64 } from '../ai/studyGuide';
+import { scenePrompt } from '../scene/prompt';
 import type { AskQuestion } from './messages';
 
 export const ASK_SYSTEM = `You are a patient tutor. A student studying from their course material (an interactive zyBooks textbook, their course's HuskyCT pages and files, or study notes, practice problems and solutions made from them) selected part of their screen, or chose the whole page they're on, and asked a question about it.
@@ -16,7 +17,9 @@ Answer the question about the selection directly and clearly:
 - If the selection doesn't contain what the question is about, say what you can see and answer as well as you can.
 - Keep it as short as a good answer allows; no preamble.
 
-Format the answer with short paragraphs, using only the HTML tags <p>, <b>, <i>, <ul>, <ol>, <li>, <sub>, <sup>. Math in LaTeX: \\( ... \\) inline and \\[ ... \\] for display. No Markdown.`;
+Format the answer with short paragraphs, using only the HTML tags <p>, <b>, <i>, <ul>, <ol>, <li>, <sub>, <sup>, and <scene> for a figure (below). Math in LaTeX: \\( ... \\) inline and \\[ ... \\] for display. No Markdown.
+
+${scenePrompt()}`;
 
 const MEDIA = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 
@@ -101,7 +104,7 @@ export async function askQuestion(q: AskQuestion, onText: (piece: string) => voi
     model: settings.generatorModel,
     system: ASK_SYSTEM,
     content: await askContent(q, vision),
-    maxTokens: 8000,
+    maxTokens: 12000,
     effort: 'medium',
     onText,
     signal,

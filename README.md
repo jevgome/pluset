@@ -49,7 +49,10 @@ problems, summaries, cheat sheets and practice history.
 1. Click **New class**, name it, and choose **how its notes are stored**. Pick every place it
    uses:
    - **zyBooks**: enter the book code (or fill it in from your open zyBooks tab). **Sync**
-     captures the whole book, chapter by chapter, with your zyBooks login.
+     captures the whole book, from its table of contents, with your zyBooks login: in Chrome, an
+     open zyBooks tab's. In Obsidian on a computer, click **Sign in to zyBooks** once: a zyBooks
+     window opens; sign in and open your book there (its code fills in), and Pluset keeps that
+     login for later syncs.
    - **Folder of markdown files**: **Choose folder** and pick the folder with your `.md` notes
      (your whole Obsidian vault is fine; Pluset only reads it). Then type the class's **index
      note**: the note that links to all of this class's notes. Only the notes it links to come

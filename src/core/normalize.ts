@@ -260,7 +260,13 @@ function normalizeResource(r: Raw, ctx: Ctx): Block {
     };
   }
   if (tool === 'zyAnimator') {
-    return { kind: 'animation', ...base, description: str(payload.alt_text).trim() };
+    const xml = str(payload.options?.animXMLToLoad);
+    const images: Record<string, string> = {};
+    for (const id of arr(payload.image_ids).map(str).filter(Boolean)) {
+      const url = imageRef(ctx, id, '', payload.subject).url;
+      if (url) images[id] = url;
+    }
+    return { kind: 'animation', ...base, description: str(payload.alt_text).trim(), ...(xml ? { xml, images } : {}) };
   }
   if (tool === 'defnMatch') {
     return {

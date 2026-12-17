@@ -22,13 +22,20 @@ export const lastAttempts = () => lastTried;
 export const sectionUrl = (book: string, chapter: number, section: number) =>
   `${API}/zybook/${encodeURIComponent(book)}/chapter/${chapter}/section/${section}`;
 
+/** How requests reach zyserver: the browser's fetch, or in Obsidian its own (obsidian/zybooksSession.ts). */
+export type ZyFetch = (url: string, init: { credentials: RequestCredentials; headers?: Record<string, string> }) => Promise<Response>;
+let zyFetch: ZyFetch = (url, init) => fetch(url, init);
+export function useZyFetch(f: ZyFetch): void {
+  zyFetch = f;
+}
+
 async function request(url: string, method: AuthMethod, token: string | undefined): Promise<Response | null> {
   if (method !== 'cookie' && !token) return null;
-  const init: RequestInit = { credentials: method === 'cookie' ? 'include' : 'omit' };
+  const init: Parameters<ZyFetch>[1] = { credentials: method === 'cookie' ? 'include' : 'omit' };
   let target = url;
   if (method === 'bearer') init.headers = { Authorization: `Bearer ${token}` };
   if (method === 'query') target += `${url.includes('?') ? '&' : '?'}auth_token=${encodeURIComponent(token ?? '')}`;
-  return fetch(target, init);
+  return zyFetch(target, init);
 }
 
 /** GETs a zyserver URL and returns parsed JSON with `success: true`. */

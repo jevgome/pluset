@@ -197,25 +197,57 @@ const tidy = (s: string) =>
 
 const ANSWER_TAGS = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'UL', 'OL', 'LI', 'SUB', 'SUP', 'CODE']);
 
-/** AI answer text (a few HTML tags, math in \( \) / \[ \]) as safe DOM: other tags are flattened, all attributes dropped. */
+/** A figure in an answer, `<scene>{json}</scene>`; `<scene pending>` while it's still being written. */
+const SCENE_BLOCK = /<scene( pending)?>([\s\S]*?)<\/scene>/gi;
+
 /**
  * A partly written answer, ready to show: without a code fence the model may have opened it
- * with, and without a formula that hasn't been closed yet (it would show as raw LaTeX).
+ * with, without a formula or tag that hasn't been closed yet (it would show as raw text), and
+ * with a figure still being written replaced by `<scene pending></scene>`.
  */
 export function answerSoFar(text: string): string {
   let t = text.replace(/^\s*```[a-z]*\n?/i, '').replace(/\n?```\s*$/, '');
+  const lower = t.toLowerCase();
+  const closeAt = lower.lastIndexOf('</scene>');
+  const done = closeAt < 0 ? 0 : closeAt + '</scene>'.length;
+  const open = lower.indexOf('<scene', done);
+  const pending = open >= 0;
+  if (pending) t = t.slice(0, open);
+  let tail = t.slice(done);
   const re = /\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$/g;
   let end = 0;
-  for (const m of t.matchAll(re)) end = m.index! + m[0].length;
-  const open = t.slice(end).search(/\\\(|\\\[|\$\$/);
-  if (open >= 0) t = t.slice(0, end + open);
-  return t;
+  for (const m of tail.matchAll(re)) end = m.index! + m[0].length;
+  const unclosed = tail.slice(end).search(/\\\(|\\\[|\$\$/);
+  if (unclosed >= 0) tail = tail.slice(0, end + unclosed);
+  tail = tail.replace(/<[^>]*$/, '');
+  return t.slice(0, done) + tail + (pending ? '<scene pending></scene>' : '');
 }
 
-export function renderAnswer(text: string): DocumentFragment {
+/** Draws an answer's figure from its JSON (null: still being written). */
+export type FigureRenderer = (source: string | null) => Node;
+
+/**
+ * AI answer text (a few HTML tags, math in \( \) / \[ \]) as safe DOM: other tags are flattened,
+ * all attributes dropped. Figures are drawn by `figure` (left out without one).
+ */
+export function renderAnswer(text: string, figure?: FigureRenderer): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  // Figures are cut out before the HTML is read: their JSON may hold "<".
+  let last = 0;
+  for (const m of text.matchAll(SCENE_BLOCK)) {
+    frag.append(renderHtml(text.slice(last, m.index)));
+    if (figure) frag.append(figure(m[1] ? null : m[2]!));
+    last = m.index! + m[0].length;
+  }
+  frag.append(renderHtml(text.slice(last)));
+  return frag;
+}
+
+function renderHtml(text: string): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  if (!text.trim()) return frag;
   const html = /<\/?[a-z][\s\S]*>/i.test(text) ? text : text.split(/\n{2,}/).map((p) => `<p>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`).join('');
   const parsed = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html').body;
-  const frag = document.createDocumentFragment();
   const copy = (from: Node, to: Node) => {
     for (const c of from.childNodes) {
       if (c.nodeType === Node.TEXT_NODE) to.appendChild(mathText(c.textContent ?? ''));

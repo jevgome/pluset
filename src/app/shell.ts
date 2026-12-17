@@ -13,6 +13,7 @@ import { BACKGROUND_KINDS, markSynced, syncedWithin, withSourceLock } from '../s
 import type { SourceAdapter } from '../sources/types';
 import { deleteClass } from './classes';
 import { startPager } from './pager';
+import { applyZoom } from './zoom';
 import { fillIcons, iconButton, iconSvg, installTooltips, setTip } from './icons';
 import { h, renderSection, typesetBlock } from './render';
 import { runSession } from './session';
@@ -184,6 +185,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   const libraryEl = $('library');
   const libraryHiddenBtn = $<HTMLButtonElement>('library-hidden');
   const viewer = $('viewer');
+  applyZoom(viewer); // the zoom chosen last time (zoom.ts)
   // Classes go on the shell's own element: in Obsidian, `root` carries the class every style is scoped to.
   const shellEl = root.querySelector<HTMLElement>('.pluset-shell')!;
   installTooltips(root, shellEl, listeners.signal);
