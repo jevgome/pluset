@@ -45,13 +45,13 @@ const zybooks = inExtension(
   'zyBooks',
   'zyBooks',
   'An interactive zyBooks textbook.',
-  () => ({ book: '', spec: '' }),
-  (c) => [c.book || 'no book code yet', c.spec && `sections ${c.spec}`].filter(Boolean).join(' · '),
+  () => ({ book: '' }),
+  (c) => (c.book ? `${c.book} · whole book` : 'no book code yet'),
 );
 
 const huskyctElsewhere = inExtension(
   'huskyct',
-  'HuskyCT slides',
+  'HuskyCT',
   'HuskyCT',
   'Lecture slides and other files posted in a HuskyCT course.',
   () => ({ courseUrl: '', host: '', courseId: '', courseName: '' }),

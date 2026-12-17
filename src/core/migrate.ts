@@ -47,7 +47,7 @@ export function planMigration(data: Record<string, unknown>): { set: Record<stri
     id: migratedSpaceId(book),
     name: book,
     createdAt: new Date().toISOString(),
-    sources: [{ id: 'zybooks', kind: 'zybooks', name: 'zyBooks', config: { book, spec: '' }, lastSync: null }],
+    sources: [{ id: 'zybooks', kind: 'zybooks', name: 'zyBooks', config: { book }, lastSync: null }],
   }));
 
   // Units.

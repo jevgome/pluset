@@ -168,8 +168,18 @@ button.library__open[aria-current='true'] .library__num { color: var(--accent); 
   opacity: 0; transition: opacity 0.12s, color 0.12s;
 }
 .library__item:hover > .library__delete, .library__delete:focus-visible { opacity: 1; }
+/* Hide from the library: shown on the row pointed at, like delete. */
+.library__hide {
+  background: none; border: none; color: var(--faint); padding: 2px 6px; opacity: 0; transition: opacity 0.12s, color 0.12s;
+}
+.library__item:hover > .library__hide, .library__head:hover > .library__hide, .library__hide:focus-visible { opacity: 1; }
+button.library__hide:not(:disabled):hover { background: none; color: var(--text); filter: none; }
+.library__hide .icon { width: 15px; height: 15px; }
+.hidden-list { list-style: none; margin: 8px 0 16px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hidden-list__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.hidden-list__name { min-width: 0; overflow-wrap: anywhere; }
 button.library__delete:not(:disabled):hover { background: none; color: var(--error); filter: none; }
-@media (pointer: coarse) { .library__delete { opacity: 1; } }
+@media (pointer: coarse) { .library__delete, .library__hide { opacity: 1; } }
 
 /* Icon buttons: just the icon, tinted on hover; what each does shows in a tooltip (icons.ts). */
 .panel__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
@@ -445,6 +455,43 @@ label.check input { margin-top: 3px; accent-color: var(--accent); }
 .zy-gen__rejected { margin-top: 8px; font-size: 0.9rem; }
 .zy-gen__rejected li { margin: 6px 0; }
 @media (prefers-reduced-motion: reduce) { .zy-gen__steps li[data-active]::after { animation: none; } }
+
+/* ---------- Grade target ---------- */
+
+.gr-panel { display: flex; flex-direction: column; gap: 10px; }
+.gr-panel h3 { margin: 0; }
+.gr-panel h4 { margin: 0 0 6px; font-size: 0.95rem; display: inline; }
+.gr-result:empty { display: none; }
+.gr-result { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; }
+.gr-result p { margin: 4px 0; }
+.gr-answer { font-size: 1.15rem; font-weight: 600; }
+.gr-answer[data-tone='ok'] { color: var(--ok); }
+.gr-answer[data-tone='info'] { color: var(--text); }
+[data-tone='warn'] { color: var(--challenge); }
+.gr-letters summary { cursor: pointer; font-size: 0.9rem; color: var(--muted); }
+.gr-letters ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 2px 12px; font-size: 0.9rem; }
+.gr-body { display: flex; flex-direction: column; gap: 14px; }
+.gr-section { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.gr-section > summary { cursor: pointer; }
+details.gr-section[open] > summary { margin-bottom: 8px; }
+details.gr-section > :not(summary) { margin-bottom: 8px; }
+.gr-table { border-collapse: collapse; font-size: 0.9rem; width: 100%; }
+.gr-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.gr-table td { padding: 3px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.gr-table input[type='number'] { width: 5.5em; }
+.gr-table input[type='text'] { width: 100%; min-width: 9em; }
+.gr-items tr[data-open] td:first-child { font-weight: 600; }
+.gr-c { text-align: center; }
+.gr-num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gr-tag { display: inline-block; font-size: 0.75rem; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.gr-tag[data-tone='warn'] { color: var(--challenge); }
+.gr-choice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gr-choice input[type='number'] { width: 5em; }
+.gr-planned input[type='number'] { width: 4.5em; }
+.gr-add, .gr-target, .gr-syllabus { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.gr-scale { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.9rem; }
+.gr-scale input { width: 4.5em; }
+.gr-notes { margin: 0; padding-left: 20px; font-size: 0.9rem; color: var(--challenge); }
 
 /* ---------- Cheat sheet ---------- */
 

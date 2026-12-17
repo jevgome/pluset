@@ -4,6 +4,7 @@
 
 import { ItemView, type WorkspaceLeaf } from 'obsidian';
 import { aiFeature } from '../src/app/aiFeature';
+import { gradesFeature } from '../src/app/gradesPanel';
 import { mountShell, type Shell } from '../src/app/shell';
 import { askText, askYesNo } from './dialogs';
 import { obsidianSources } from './sources';
@@ -42,6 +43,7 @@ export class PlusetView extends ItemView {
     this.shell = mountShell(this.contentEl, {
       sources: obsidianSources(this.app, DATA_DIR),
       ai: aiFeature,
+      grades: gradesFeature,
       unavailable: UNAVAILABLE,
       prompt: (message, value) => askText(this.app, message, value),
       confirm: (message) => askYesNo(this.app, message),

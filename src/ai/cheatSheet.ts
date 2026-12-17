@@ -189,16 +189,15 @@ async function imageContent(images: BookImage[], signal?: AbortSignal): Promise<
 }
 
 /** The study guide as request content: the PDF/image itself when the model can read it, otherwise its text. */
-export function guideContent(guide: StudyGuide, settings: AiSettings): ContentPart[] {
+export function guideContent(guide: StudyGuide, settings: AiSettings, label = `The student's study guide, "${guide.name}":`): ContentPart[] {
   const direct = readsFiles(settings);
-  const label = `The student's study guide, "${guide.name}":`;
   if (direct && guide.pdf && (guide.pages ?? 0) <= 100) {
     return [{ type: 'text', text: label }, { type: 'document', mediaType: 'application/pdf', data: guide.pdf, title: guide.name }];
   }
   if (direct && guide.image) return [{ type: 'text', text: label }, { type: 'image', ...guide.image }];
   if (guide.text.trim()) return [{ type: 'text', text: `${label}\n<study_guide>\n${guide.text}\n</study_guide>` }];
-  if (guide.image) throw new AiError('other', 'This AI model can only read text, and the study guide is an image. Use a PDF or Word file with text.');
-  throw new AiError('other', 'No text could be read from the study guide (it may be a scanned PDF), and this AI model can only read text. Use a file with selectable text.');
+  if (guide.image) throw new AiError('other', `This AI model can only read text, and ${guide.name} is an image. Use a PDF or Word file with text.`);
+  throw new AiError('other', `No text could be read from ${guide.name} (it may be a scanned PDF), and this AI model can only read text. Use a file with selectable text.`);
 }
 
 export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatSheetResult> {

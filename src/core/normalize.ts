@@ -296,7 +296,8 @@ export interface UnitPlace {
 export function normalizeSectionResponse(raw: Raw, book: string, place?: UnitPlace): Section {
   const s = raw?.section;
   if (!raw || raw.success !== true || !s || !Array.isArray(s.content_resources)) {
-    throw new Error('This is not a zyBooks section response.');
+    const keys = (o: unknown) => (o && typeof o === 'object' ? Object.keys(o).slice(0, 30).join(', ') : typeof o);
+    throw new Error(`This is not a zyBooks section response (it has: ${keys(raw)}; its section has: ${keys(s)}).`);
   }
   const resources: Raw[] = s.content_resources;
   const chapter = Number(s.canonical_chapter_number) || 0;

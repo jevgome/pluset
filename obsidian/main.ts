@@ -17,6 +17,7 @@ import { stopHelper } from './helperLink';
 import { obsidianSources } from './sources';
 import { adapterStore, DATA_DIR } from './vaultStore';
 import { PlusetView, VIEW_TYPE } from './view';
+import { DEV_BUILD } from '../src/devReload';
 
 export default class PlusetPlugin extends Plugin {
   private refreshSoon: number | null = null;
@@ -35,6 +36,7 @@ export default class PlusetPlugin extends Plugin {
     // Python for practice problems: Pyodide's files sit in the plugin's folder (plugin:install copies them).
     const dir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
     usePyodideFiles((name) => this.app.vault.adapter.readBinary(`${dir}/pyodide/${name}`));
+    this.reloadOnNewBuild(dir);
 
     this.registerView(VIEW_TYPE, (leaf) => new PlusetView(leaf, () => this.showAsk()));
     this.addRibbonIcon('graduation-cap', 'Open Pluset', () => void this.openView());
@@ -65,6 +67,26 @@ export default class PlusetPlugin extends Plugin {
         this.registerInterval(window.setInterval(() => void this.syncDue(), 60 * 60_000));
       }
     });
+  }
+
+  /**
+   * A build from scripts/dev-deploy.mjs: once plugin:install puts a newer one in the plugin's folder
+   * (its dev-reload.json names it), turns Pluset off and on, which loads the new main.js.
+   */
+  private reloadOnNewBuild(dir: string) {
+    if (!DEV_BUILD) return;
+    let reloading = false;
+    this.registerInterval(
+      window.setInterval(async () => {
+        if (reloading) return;
+        const newest = await this.app.vault.adapter.read(`${dir}/dev-reload.json`).then((t) => (JSON.parse(t) as { id?: string }).id, () => null);
+        if (!newest || newest === DEV_BUILD) return;
+        reloading = true;
+        const plugins = (this.app as unknown as { plugins: { disablePlugin(id: string): Promise<void>; enablePlugin(id: string): Promise<void> } }).plugins;
+        await plugins.disablePlugin(this.manifest.id);
+        await plugins.enablePlugin(this.manifest.id);
+      }, 1500),
+    );
   }
 
   private dueRunning = false;

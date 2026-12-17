@@ -1,14 +1,36 @@
-// zyBooks source: captures the chosen sections of a book with the student's zyBooks login.
+// zyBooks source: captures a whole book, from its table of contents, with the student's zyBooks login.
 
-import { parseSectionSpec, SectionSpecError } from '../core/sectionSpec';
-import { NotFoundError, AuthError } from '../zybooks/api';
-import { findZySession } from '../zybooks/session';
+import { AuthError, fetchBookChapters, lastAttempts, NotFoundError, type BookChapter } from '../zybooks/api';
+import { findZySession, zyRequestsInTab } from '../zybooks/session';
 import { h } from '../app/dom';
 import { captureZySection, type ZyConfig } from './zybooksCapture';
 import type { SourceAdapter, SyncResult } from './types';
 
+const MAX_CHAPTERS = 60;
+const MAX_SECTIONS = 80;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Why sections can't be captured, with what's needed to fix how Pluset asks for them: the
+ * addresses the zyBooks page used for what it shows, and the fields of a section in the table of
+ * contents (their names, and the values of the ones that look like IDs or numbers).
+ */
+async function cantFetchSections(tabId: number, sample: Record<string, unknown> | undefined): Promise<string> {
+  const seen = await zyRequestsInTab(tabId).catch(() => [] as string[]);
+  const fields = sample
+    ? Object.entries(sample)
+        .map(([k, v]) => (/id$|number|^id|code|guid/i.test(k) && (typeof v === 'string' || typeof v === 'number') ? `${k}=${v}` : k))
+        .join(', ')
+    : 'none';
+  return [
+    'zyBooks lists this book’s sections but won’t return them at the address Pluset asks for (each answers HTTP 404). zyBooks may have changed how its pages load sections.',
+    seen.length
+      ? `What the zyBooks page asked for: ${seen.slice(-25).join(' | ')}`
+      : 'To see how zyBooks loads a section: open any section of the book in the zyBooks tab, reload that page, then sync again.',
+    `A section’s fields in the table of contents: ${fields}.`,
+  ].join(' ');
+}
 
 export const zybooksAdapter: SourceAdapter<ZyConfig> = {
   kind: 'zybooks',
@@ -16,23 +38,20 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
   description: 'An interactive zyBooks textbook. Sections are captured with your zyBooks login.',
   status: 'auto',
   choosable: true,
-  defaults: () => ({ book: '', spec: '' }),
-  summary: (c) => [c.book || 'no book code yet', c.spec && `sections ${c.spec}`].filter(Boolean).join(' · '),
+  defaults: () => ({ book: '' }),
+  summary: (c) => (c.book ? `${c.book} · whole book` : 'no book code yet'),
 
   form(config, onChange) {
     let c = { ...config };
     const book = h('input', { type: 'text', placeholder: 'e.g. UCONNME2250VivonaFall2026', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
     book.value = c.book;
-    const spec = h('input', { type: 'text', placeholder: '8.5, 8.1-8.4, or 8 for a whole chapter', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
-    spec.value = c.spec;
     const status = h('p', { class: 'status' });
     const fill = h('button', { type: 'button', class: 'secondary' }, 'Fill in from my open zyBooks tab') as HTMLButtonElement;
     const set = () => {
-      c = { book: book.value.trim(), spec: spec.value.trim() };
+      c = { book: book.value.trim() };
       onChange(c);
     };
     book.addEventListener('input', set);
-    spec.addEventListener('input', set);
     fill.addEventListener('click', async () => {
       status.textContent = 'Looking for a zyBooks tab…';
       status.dataset.tone = 'info';
@@ -50,54 +69,102 @@ export const zybooksAdapter: SourceAdapter<ZyConfig> = {
     return h(
       'div',
       { class: 'src-form' },
-      h('p', { class: 'hint' }, 'Log into zyBooks in another tab and open your book, then fill in the book code from it.'),
+      h('p', { class: 'hint' }, 'Log into zyBooks in another tab and open your book, then fill in the book code from it. Sync captures the whole book.'),
       h('label', { class: 'field' }, h('span', {}, 'Book code'), book),
       fill,
       status,
-      h('label', { class: 'field' }, h('span', {}, 'Sections to capture'), spec),
     );
   },
 
   async sync({ space, source, onProgress, signal }): Promise<SyncResult> {
-    const { book, spec } = source.config;
+    const { book } = source.config;
     if (!book) return { added: 0, updated: 0, failed: [], message: 'Add the book code in this source’s settings first.', needsSetup: true };
-    let requests;
-    try {
-      requests = parseSectionSpec(spec);
-    } catch (e) {
-      return { added: 0, updated: 0, failed: [], message: e instanceof SectionSpecError ? e.message : message(e), needsSetup: true };
-    }
-    if (!requests.length) return { added: 0, updated: 0, failed: [], message: 'Choose which sections to capture under “Sections to capture” (e.g. 8.1-8.4, or 8 for a whole chapter).', needsSetup: true };
 
     onProgress('Looking for your zyBooks login…');
-    const tokens = await findZySession().then((s) => s.tokens, () => [] as string[]);
+    // Pluset asks zyBooks with the login of an open zyBooks tab: without one, zyBooks shows nothing.
+    let tokens: string[];
+    let tabId: number;
+    try {
+      ({ tokens, tabId } = await findZySession());
+    } catch (e) {
+      return { added: 0, updated: 0, failed: [], message: `${message(e)} Pluset uses that tab’s login to capture the book.` };
+    }
+    if (!tokens.length) return { added: 0, updated: 0, failed: [], message: 'Pluset couldn’t find your zyBooks login in the open zyBooks tab. Reload that tab, check you’re logged in, then sync again.' };
     const res: SyncResult = { added: 0, updated: 0, failed: [] };
-    const one = async (ch: number, sec: number) => {
-      const { meta } = await captureZySection(space.id, source.id, book, ch, sec, tokens);
-      res.added++;
-      onProgress(`✓ ${meta.unit} ${meta.title}`);
-      await sleep(250);
-    };
-    for (const r of requests) {
-      if (signal.aborted) break;
-      if (r.kind === 'section') {
-        try {
-          await one(r.chapter, r.section);
-        } catch (e) {
-          res.failed.push(`${r.chapter}.${r.section}: ${e instanceof NotFoundError ? 'no such section' : message(e)}`);
-          if (e instanceof AuthError) break;
+    let failedInARow = 0;
+    let stop = false;
+    /** Captures one section; 'gone' if zyBooks has no such section. */
+    const capture = async (ch: number, sec: number): Promise<'ok' | 'gone' | 'failed'> => {
+      try {
+        const { meta } = await captureZySection(space.id, source.id, book, ch, sec, tokens);
+        res.added++;
+        failedInARow = 0;
+        onProgress(`✓ ${meta.unit} ${meta.title}`);
+        await sleep(250);
+        return 'ok';
+      } catch (e) {
+        if (e instanceof NotFoundError) return 'gone';
+        if (e instanceof AuthError) {
+          res.failed.push(`${message(e)} (zyBooks answered: ${lastAttempts() || 'nothing'})`);
+          stop = true;
+        } else {
+          res.failed.push(`${ch}.${sec}: ${message(e)}`);
+          if (++failedInARow >= 3) {
+            res.failed.push('Stopped after three sections in a row failed.');
+            stop = true;
+          }
         }
-        continue;
+        return 'failed';
       }
-      // Whole chapter: walk sections until zyBooks stops returning them.
-      for (let sec = 1; sec <= 60 && !signal.aborted; sec++) {
-        try {
-          await one(r.chapter, sec);
-        } catch (e) {
-          if (sec > 1 && (e instanceof NotFoundError || e instanceof AuthError)) break;
-          res.failed.push(`${r.chapter}.${sec}: ${e instanceof NotFoundError ? 'chapter not found' : message(e)}`);
-          break;
+    };
+
+    // The book's table of contents: exactly its chapters and sections, however they're numbered.
+    onProgress('Reading the book’s table of contents…');
+    let contents: BookChapter[] | null = null;
+    let contentsError = '';
+    try {
+      contents = await fetchBookChapters(book, tokens);
+    } catch (e) {
+      if (e instanceof AuthError) return { ...res, message: `${message(e)} (zyBooks answered: ${lastAttempts() || 'nothing'})`, needsLogin: true };
+      contentsError = `${message(e)}${lastAttempts() ? ` (zyBooks answered: ${lastAttempts()})` : ''}`;
+    }
+    if (contents?.some((c) => c.sections.length)) {
+      let missed = 0;
+      for (const c of contents) {
+        for (const s of c.sections) {
+          if (signal.aborted || stop) return res;
+          if ((await capture(c.number, s.number)) !== 'gone') continue;
+          res.failed.push(`${c.number}.${s.number}: in the table of contents, but zyBooks didn’t return it`);
+          // None of the first few come back: the way Pluset asks for a section is what's wrong.
+          if (!res.added && ++missed >= 3) {
+            res.message = await cantFetchSections(tabId, c.sections[0]?.raw);
+            return res;
+          }
         }
+      }
+      return res;
+    }
+
+    // No table of contents: find the first chapter (a course's book may start past chapter 1), then
+    // take each chapter's sections until zyBooks has no more, and chapters until one has none.
+    onProgress('Looking for the book’s first chapter…');
+    let first = 0;
+    for (let ch = 1; ch <= MAX_CHAPTERS && !signal.aborted && !stop; ch++) {
+      const got = await capture(ch, 1);
+      if (got === 'ok') {
+        first = ch;
+        break;
+      }
+    }
+    if (!first) {
+      if (!stop && !signal.aborted)
+        res.message = `zyBooks returned no chapters for “${book}”. Check the book code (it’s in the address of your book on learn.zybooks.com, after /zybook/).${contentsError ? ` Its table of contents couldn’t be read: ${contentsError}.` : ''} zyBooks answered: ${lastAttempts() || 'nothing'}.`;
+      return res;
+    }
+    for (let ch = first; ch <= MAX_CHAPTERS && !signal.aborted && !stop; ch++) {
+      if (ch > first && (await capture(ch, 1)) !== 'ok') break; // past the last chapter (or a failure: noted)
+      for (let sec = 2; sec <= MAX_SECTIONS && !signal.aborted && !stop; sec++) {
+        if ((await capture(ch, sec)) === 'gone') break; // past the chapter's last section
       }
     }
     return res;

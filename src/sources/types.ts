@@ -48,7 +48,7 @@ export interface SourceAdapter<C = Record<string, unknown>> {
   defaults(): C;
   /** Setup form; calls onChange with the new config on every edit. */
   form(config: C, onChange: (config: C) => void): HTMLElement;
-  /** One line describing a configured source, e.g. "UCONNME2250 · 8.1-8.4". */
+  /** One line describing a configured source, e.g. "UCONNME2250 · whole book". */
   summary(config: C): string;
   sync?(ctx: SyncContext<C>): Promise<SyncResult>;
   /** Whether sync can run now without asking the student anything (then Pluset syncs on its own when the class is opened or the tab comes back). */

@@ -36,6 +36,8 @@ function copyPdfjsResources(): Plugin {
 
 export default defineConfig({
   base: './',
+  // Set by scripts/dev-deploy.mjs: such a build reloads itself when a newer one is in place (src/devReload.ts).
+  define: { __PLUSET_DEV_BUILD__: JSON.stringify(process.env.PLUSET_DEV_BUILD ?? '') },
   plugins: [copyPyodide(), copyPdfjsResources()],
   optimizeDeps: { exclude: ['pyodide'] },
   worker: { format: 'es' },

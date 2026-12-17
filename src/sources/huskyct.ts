@@ -41,6 +41,24 @@ export function useHuskySignIn(fn: () => Promise<boolean>, quietly?: () => Promi
   signIn = fn;
   signInQuietly = quietly ?? null;
 }
+/**
+ * Runs `fn` against HuskyCT; when the login has run out, signs in again (quietly first, then, if
+ * `ask`, by showing the sign-in where Pluset keeps its own login) and tries once more.
+ */
+export async function withHuskyLogin<T>(fn: () => Promise<T>, ask = false): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (!(e instanceof HuskyAuthError)) throw e;
+    if (signInQuietly && (await signInQuietly().catch(() => false))) return fn();
+    if (ask && signIn && (await signIn())) return fn();
+    throw e;
+  }
+}
+
+/** The HuskyCT course a source's settings point at, or null. */
+export const huskyCourse = (c: HuskyConfig): CourseRef | null => refOf(c);
+
 const QUIET_EVERY = 30 * 60_000; // checking on its own: at most every 30 minutes per course
 const lastQuiet = new Map<string, number>();
 
@@ -184,7 +202,7 @@ async function syncCourse(space: string, sourceId: string, c: HuskyConfig, onPro
 
 export const huskyctAdapter: SourceAdapter<HuskyConfig> = {
   kind: 'huskyct',
-  label: 'HuskyCT slides',
+  label: 'HuskyCT',
   description: 'Lecture slides and other files (PDF, PowerPoint, Word) posted in a HuskyCT course, fetched with your HuskyCT login.',
   status: 'auto',
   choosable: true,

@@ -10,8 +10,8 @@ import { fetchSectionRaw } from '../zybooks/api';
 export interface ZyConfig {
   /** zyBooks book code, e.g. "UCONNME2250VivonaFall2026". */
   book: string;
-  /** Sections to capture: "8.5", "8.1-8.4", "8" for a whole chapter (src/core/sectionSpec.ts). */
-  spec: string;
+  /** From when sections were chosen ("8.1-8.4"): no longer used, the whole book is captured. */
+  spec?: string;
 }
 
 /** Finds an already-captured zyBooks section in any class. */
@@ -61,7 +61,7 @@ export async function spaceForBook(book: string): Promise<{ space: Space; source
     id: newId('class'),
     name: book,
     createdAt: new Date().toISOString(),
-    sources: [{ id: sourceId, kind: 'zybooks', name: 'zyBooks', config: { book, spec: '' } satisfies ZyConfig, lastSync: null }],
+    sources: [{ id: sourceId, kind: 'zybooks', name: 'zyBooks', config: { book } satisfies ZyConfig, lastSync: null }],
   };
   await saveSpace(space);
   return { space, sourceId };
