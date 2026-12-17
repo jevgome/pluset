@@ -25,6 +25,13 @@ export interface UnitMeta {
   zy?: { book: string; chapter: number; section: number };
   /** Units from files a source re-reads (markdown folder): which file, and a fingerprint to spot edits. */
   origin?: { key: string; version: string };
+  /**
+   * The folders it sits in within its source, outermost first (HuskyCT folders, the vault's
+   * folders or the index note's headings, OneNote's section): shown as a tree in the library.
+   */
+  folder?: string[];
+  /** How far it's nested under the item before it (OneNote subpages: 1, 2). */
+  depth?: number;
 }
 
 /** A unit's content file. */
@@ -62,7 +69,7 @@ export const saveSectionUnit = (meta: UnitMeta, section: Section) =>
   serialized(() => writeUnit(meta, { format: 'section', section: { ...section, space: meta.space, unit: meta.unit, source: meta.source } }));
 
 /** Changes a unit's listing details (e.g. its position) without touching its content. */
-export const updateUnitMeta = (space: string, unit: string, patch: Partial<Pick<UnitMeta, 'order' | 'title'>>) =>
+export const updateUnitMeta = (space: string, unit: string, patch: Partial<Pick<UnitMeta, 'order' | 'title' | 'folder' | 'depth'>>) =>
   serialized(async () => {
     const meta = await readJson<UnitMeta>(dataStore(), paths.unitMeta(space, unit));
     if (meta) await writeJson(dataStore(), paths.unitMeta(space, unit), { ...meta, ...patch });

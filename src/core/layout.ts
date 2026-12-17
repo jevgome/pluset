@@ -8,6 +8,7 @@
 //   classes/<class>/problems/<unit>.json       generated problems, per unit
 //   classes/<class>/summaries/<unit>.json      summaries, per unit (every detail level)
 //   classes/<class>/cheatsheets/<id>.json      cheat sheets
+//   classes/<class>/grades.json                grading breakdown and grade-target choices
 //
 // Settings for one computer (AI provider and key, the class open now) are not kept here: the
 // vault may be synced or shared, and an API key shouldn't travel with it.
@@ -67,6 +68,7 @@ export const paths = {
   summaries: (space: string, unit: string) => `${cls(space)}/summaries/${unitName(unit)}.json`,
   cheatSheetsDir: (space: string) => `${cls(space)}/cheatsheets`,
   cheatSheet: (space: string, id: string) => `${cls(space)}/cheatsheets/${encodeName(id)}.json`,
+  grades: (space: string) => `${cls(space)}/grades.json`,
 };
 
 /** The label a per-unit file (units/, content/, problems/, summaries/) belongs to; null for other files. */

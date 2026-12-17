@@ -36,6 +36,11 @@ npm test
 
 After rebuilding, click the reload icon on the extension card.
 
+While working on Pluset, `node scripts/dev-deploy.mjs` rebuilds only if the code changed, installs
+the Obsidian plugin, and marks the build so the extension and the plugin reload themselves (a
+Claude Code hook in `.claude/settings.local.json` runs it at the end of each turn). A plain
+`npm run build` never reloads itself.
+
 ## Use
 
 Everything is organized by **class**. Each class has its own sources, library, generated
@@ -43,9 +48,8 @@ problems, summaries, cheat sheets and practice history.
 
 1. Click **New class**, name it, and choose **how its notes are stored**. Pick every place it
    uses:
-   - **zyBooks**: enter the book code (or fill it in from your open zyBooks tab) and the
-     sections to capture (`8.5`, `8.1-8.4`, or `8` for a whole chapter). **Sync** captures them
-     with your zyBooks login.
+   - **zyBooks**: enter the book code (or fill it in from your open zyBooks tab). **Sync**
+     captures the whole book, chapter by chapter, with your zyBooks login.
    - **Folder of markdown files**: **Choose folder** and pick the folder with your `.md` notes
      (your whole Obsidian vault is fine; Pluset only reads it). Then type the class's **index
      note**: the note that links to all of this class's notes. Only the notes it links to come
@@ -59,7 +63,7 @@ problems, summaries, cheat sheets and practice history.
      brings in new and edited notes and drops ones that are deleted or no longer linked. If Chrome is allowed to keep access
      ("Allow on every visit"), this also happens on its own when you open the class or come back
      to the tab.
-   - **HuskyCT slides**: in Chrome, log into HuskyCT in a tab, open the course, and click **Fill in
+   - **HuskyCT**: in Chrome, log into HuskyCT in a tab, open the course, and click **Fill in
      from my open HuskyCT tab** (or paste the course's link, or **Choose from my courses**). In
      Obsidian on a computer, click **Sign in to HuskyCT** once: a HuskyCT window opens, and it
      closes by itself once you're signed in. Pluset keeps that login in Obsidian (a week at a
@@ -101,8 +105,14 @@ problems, summaries, cheat sheets and practice history.
    macOS. The helper turns each deck into images of its
    slides, with the slide text tucked under each one. Synced slides already imported as text are
    redrawn on the next sync.
-3. Pick an item in the library to view it. Switch classes with the selector at the top; the
-   **Sources** panel syncs, edits or removes a class's sources.
+3. Pick an item in the library to view it. The library is a tree: each source, then its
+   folders (HuskyCT's folders, the vault's folders or the index note's headings, OneNote's
+   sections with subpages nested, zyBooks chapters), in the source's own order. Click a source
+   or folder's name or arrow to fold it. Its checkbox ticks everything in it; press an item's
+   checkbox and drag up or down to tick (or untick) a run of items. Point at an item, folder or source and
+   click its eye button to hide it from the library; the eye button at the top of the library
+   lists what's hidden and shows it again. Switch classes with the
+   selector at the top; the **Sources** panel syncs, edits or removes a class's sources.
 
 Data saved before classes existed is moved into one class per zyBooks book automatically.
 
@@ -227,6 +237,28 @@ can be reopened from **Saved cheat sheets**.
 
 The model reads PDF and image study guides directly (with either provider), so scanned pages work
 too. Turn off "Send figure images and PDFs" in AI settings to send only the file's text.
+
+## Grade target
+
+For a class with a HuskyCT source, the target button next to the class's name opens **Grade
+target**: what you need on an exam for the grade you want.
+
+1. **Find and read the syllabus** looks for the syllabus in the course on HuskyCT (or reads a file
+   you pick) and has the model chosen in AI settings pull out the grading breakdown: each part's
+   weight, extra credit, dropped scores and the letter scale. Check it: every part, weight and
+   cutoff can be edited, and parts can be added (with AI off, enter the breakdown yourself). With
+   no letter scale in the syllabus, the standard one (A ≥ 93, A- ≥ 90, B+ ≥ 87…) is assumed.
+2. Your scores are read from your HuskyCT gradebook each time it opens (nothing is sent anywhere
+   else). Each item is placed in a part of the grade; work the syllabus lists that HuskyCT doesn't
+   have yet (often the final) shows as an upcoming item.
+3. Pick the **exam** and the **grade wanted** (a letter, or a percentage). For other work without a
+   score, choose **Assume 100%**, **Assume a score**, or **Not done yet**: then the answer is the
+   average you need on it and the exam together.
+
+Within a part, scores are combined by points unless you choose **Each equal**. Extra credit is
+added on top: your share of its points times its weight (e.g. full quiz marks with "3 extra
+credits" add 3 percentage points). The breakdown and your choices are saved in the class's
+`grades.json`.
 
 ## Ask about a selection
 

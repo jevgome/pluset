@@ -21,7 +21,22 @@ export interface Space {
   name: string;
   createdAt: string;
   sources: SourceConfig[];
+  /** What's hidden from the library (hiddenKey: items, folders, whole sources). */
+  hidden?: string[];
 }
+
+/** Keys of hidden things in a class's library: an item by its label; a folder (or a whole source) by its source and path. */
+export const hiddenKey = {
+  item: (unit: string) => `item\u0000${unit}`,
+  folder: (sourceId: string, path: string[]) => ['folder', sourceId, ...path].join('\u0000'),
+};
+
+/** Default source names that have since changed: sources still carrying the old one get the new. */
+const RENAMED: Record<string, [string, string]> = { huskyct: ['HuskyCT slides', 'HuskyCT'] };
+const currentNames = (s: Space): Space =>
+  s.sources.some((x) => RENAMED[x.kind]?.[0] === x.name)
+    ? { ...s, sources: s.sources.map((x) => (RENAMED[x.kind]?.[0] === x.name ? { ...x, name: RENAMED[x.kind]![1] } : x)) }
+    : s;
 
 export async function listSpaces(): Promise<Space[]> {
   const store = dataStore();
@@ -29,12 +44,13 @@ export async function listSpaces(): Promise<Space[]> {
   const found = await Promise.all(dirs.map((d) => readJson<Space>(store, `${paths.classes}/${d.name}/class.json`)));
   return found
     .filter((s): s is Space => typeof s?.id === 'string' && typeof s.name === 'string' && Array.isArray(s.sources))
+    .map(currentNames)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 export async function getSpace(id: string): Promise<Space | null> {
   const s = await readJson<Space>(dataStore(), paths.classFile(id));
-  return s?.id === id ? s : null;
+  return s?.id === id ? currentNames(s) : null;
 }
 
 const serialized = serializer();

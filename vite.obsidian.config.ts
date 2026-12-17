@@ -89,6 +89,8 @@ function scopeStyles(): Plugin {
 
 export default defineConfig({
   plugins: [obsidianSwaps(), scopeStyles()],
+  // Set by scripts/dev-deploy.mjs: such a build reloads itself when a newer one is in place (src/devReload.ts).
+  define: { __PLUSET_DEV_BUILD__: JSON.stringify(process.env.PLUSET_DEV_BUILD ?? '') },
   optimizeDeps: { exclude: ['pyodide'] },
   // The worker is its own bundle, inlined into main.js; ES, so it can import Pyodide's module.
   worker: { format: 'es' },

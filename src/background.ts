@@ -4,6 +4,7 @@ import { registerHelperLink } from './ai/helperLink';
 import { registerAskService } from './ask/service';
 import { registerExplainService } from './explain/service';
 import { registerBackgroundSync } from './sources/backgroundSync';
+import { registerDevReload } from './devReload';
 
 // Clicking the toolbar icon opens the app in a new tab.
 chrome.action.onClicked.addListener(() => {
@@ -21,3 +22,6 @@ registerHelperLink();
 
 // New HuskyCT slides, about every hour while Chrome is open (zyBooks syncs only by hand).
 registerBackgroundSync();
+
+// Builds made by scripts/dev-deploy.mjs reload themselves when a newer one is in place.
+registerDevReload();

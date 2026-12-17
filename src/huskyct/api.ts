@@ -373,3 +373,91 @@ export async function pageFiles(pageUrl: string, max = 8): Promise<{ name: strin
   }
   return out;
 }
+
+/* ---------- Grades ---------- */
+
+export interface GradebookItem {
+  /** The gradebook column's ID. */
+  id: string;
+  name: string;
+  /** Points possible (0 when HuskyCT doesn't say). */
+  possible: number;
+  /** HuskyCT's category title ("Assignment", "Test", "Exam"…), or "". */
+  category: string;
+  /** ISO date, or null. */
+  due: string | null;
+  /** The student's score in points, or null while there is none. */
+  score: number | null;
+  /** HuskyCT's grade status, e.g. "Graded" or "NeedsGrading" (a score can show while it still needs grading). */
+  status: string;
+  exempt: boolean;
+}
+
+interface BbColumn {
+  id: string;
+  name?: string;
+  score?: { possible?: number };
+  availability?: { available?: string };
+  grading?: { type?: string; due?: string };
+  gradebookCategoryId?: string;
+  includeInCalculations?: boolean;
+}
+interface BbGrade {
+  columnId: string;
+  status?: string;
+  score?: number;
+  displayGrade?: { scaleType?: string; score?: number };
+  exempt?: boolean;
+}
+
+/**
+ * The student's own gradebook for the course: every column that counts toward the grade, with
+ * their score in it. Calculated columns (totals) are left out. Students can read both lists;
+ * the score comes in displayGrade (HuskyCT leaves the plain score empty for students).
+ */
+export async function gradebook(ref: CourseRef, signal?: AbortSignal): Promise<GradebookItem[]> {
+  const me = await getJson<{ id: string }>(ref, `${API}/v1/users/me`, signal);
+  const base = `${API}/v2/courses/${ref.courseId}/gradebook`;
+  const [columns, grades, categories] = await Promise.all([
+    getAll<BbColumn>(ref, `${base}/columns?limit=200`, signal),
+    getAll<BbGrade>(ref, `${base}/users/${me.id}?limit=200`, signal),
+    getAll<{ id: string; title?: string }>(ref, `${API}/v1/courses/${ref.courseId}/gradebook/categories`, signal).catch((e) => {
+      if (e instanceof HuskyAuthError) throw e;
+      return [];
+    }),
+  ]);
+  const category = new Map(categories.map((c) => [c.id, c.title ?? '']));
+  const byColumn = new Map(grades.map((g) => [g.columnId, g]));
+  return columns
+    .filter((c) => c.availability?.available !== 'No' && c.includeInCalculations !== false && c.grading?.type !== 'Calculated')
+    .map((c) => {
+      const g = byColumn.get(c.id);
+      const shown = g?.displayGrade?.scaleType === 'Score' || g?.displayGrade?.scaleType === undefined ? g?.displayGrade?.score : undefined;
+      const score = typeof g?.score === 'number' ? g.score : typeof shown === 'number' ? shown : null;
+      return {
+        id: c.id,
+        name: (c.name ?? '').trim() || 'Untitled',
+        possible: c.score?.possible ?? 0,
+        category: category.get(c.gradebookCategoryId ?? '') ?? '',
+        due: c.grading?.due ?? null,
+        score,
+        status: g?.status ?? '',
+        exempt: !!g?.exempt,
+      };
+    });
+}
+
+const SYLLABUS = /syllab/i;
+
+/**
+ * The course's syllabus files: files whose name says "syllabus", or the files in an item or folder
+ * named so (the syllabus PDF is usually embedded in a "Syllabus" page). Best guesses first.
+ */
+export async function findSyllabus(ref: CourseRef, signal?: AbortSignal): Promise<CourseFile[]> {
+  const { nodes } = await walkCourse(ref, { signal });
+  const named = nodes.filter((n) => !n.folder && (SYLLABUS.test(n.title) || n.path.some((p) => SYLLABUS.test(p)) || SYLLABUS.test(htmlWithFiles(n.content))));
+  const { files } = await courseFiles(ref, named, signal);
+  const doc = /\.(pdf|docx|txt|md)$/i;
+  const rank = (f: CourseFile) => (SYLLABUS.test(f.fileName) ? 0 : 1) + (doc.test(f.fileName) ? 0 : 2);
+  return files.filter((f) => doc.test(f.fileName) || SYLLABUS.test(f.fileName)).sort((a, b) => rank(a) - rank(b));
+}

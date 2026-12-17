@@ -76,3 +76,21 @@ export async function findZySession(): Promise<ZySession> {
     tokenSources: unique.map((c) => c.path),
   };
 }
+
+// Runs inside the zyBooks page. Must be self-contained (it is serialized by chrome.scripting).
+export function zyserverRequestsInPage(): string[] {
+  return performance
+    .getEntriesByType('resource')
+    .map((e) => e.name)
+    .filter((u) => u.includes('zyserver'));
+}
+
+/**
+ * The zyserver addresses the zyBooks page in `tabId` has asked for, without their query strings
+ * (where a login token could be), once each: how zyBooks itself fetches what it shows.
+ */
+export async function zyRequestsInTab(tabId: number): Promise<string[]> {
+  const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: zyserverRequestsInPage });
+  const urls = ((result?.result ?? []) as string[]).map((u) => u.split(/[?#]/)[0]!.replace(/^https:\/\/zyserver[^/]*/, ''));
+  return [...new Set(urls)];
+}

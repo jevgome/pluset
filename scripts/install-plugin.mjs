@@ -49,6 +49,9 @@ for (const f of PYODIDE) {
   const to = join(target, f);
   if (!existsSync(to) || statSync(to).size !== statSync(join(root, 'dist-obsidian', f)).size) copyFileSync(join(root, 'dist-obsidian', f), to);
 }
+// A build from scripts/dev-deploy.mjs: its ID last, so the plugin reloads only once the rest is in place.
+const stamp = join(root, 'dist-obsidian', 'dev-reload.json');
+if (existsSync(stamp)) copyFileSync(stamp, join(target, 'dev-reload.json'));
 const kb = Math.round([...FILES, ...PYODIDE].reduce((n, f) => n + statSync(join(target, f)).size, 0) / 1024);
 console.log(`Installed the Pluset plugin (${kb} KB) in ${target}`);
 console.log('In Obsidian: Settings → Community plugins → turn on Pluset (if it was on already, turn it off and on).');

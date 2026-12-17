@@ -129,3 +129,23 @@ describe('PowerPoint text', () => {
     expect(pptxParagraphs(xml)).toEqual(['Head & loss', 'line 1\nline 2']);
   });
 });
+
+describe('source names', () => {
+  it('gives HuskyCT sources still named “HuskyCT slides” the current name, and leaves others alone', async () => {
+    const { memoryStore } = await import('../src/core/dataStore');
+    const { useDataStore } = await import('../src/core/store');
+    const { getSpace, listSpaces, saveSpace } = await import('../src/core/spaces');
+    useDataStore(memoryStore());
+    await saveSpace({
+      id: 'c9',
+      name: 'ME',
+      createdAt: '',
+      sources: [
+        { id: 'h', kind: 'huskyct', name: 'HuskyCT slides', config: {}, lastSync: null },
+        { id: 'o', kind: 'onenote', name: 'HuskyCT slides', config: {}, lastSync: null },
+      ],
+    });
+    expect((await getSpace('c9'))!.sources.map((s) => s.name)).toEqual(['HuskyCT', 'HuskyCT slides']);
+    expect((await listSpaces())[0]!.sources[0]!.name).toBe('HuskyCT');
+  });
+});

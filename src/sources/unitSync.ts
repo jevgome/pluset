@@ -11,6 +11,10 @@ import type { SyncResult } from './types';
 
 export interface SyncItem {
   key: string;
+  /** The folders it sits in within the source, outermost first (shown as a tree in the library). */
+  folder?: string[];
+  /** How far it's nested under the item before it (OneNote subpages). */
+  depth?: number;
   /**
    * Reads enough to know the item's version (cheap), and how to build it (costly, only
    * when it changed). null skips the item (e.g. an empty note). Throwing records a failure
@@ -27,6 +31,7 @@ export interface SyncItem {
   } | null>;
 }
 
+const sameFolder = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const unitAssets = (s: Section | null) => (s?.blocks ?? []).flatMap((b) => ('body' in b ? b.body.images.map((i) => i.url ?? '') : []));
 
@@ -63,14 +68,15 @@ export async function syncUnits(opts: {
       seen.add(item.key);
       if (old && (old.origin!.version === prepared.version || prepared.keep?.(old.origin!.version))) {
         res.unchanged!++;
-        if (old.order !== order) await updateUnitMeta(space, old.unit, { order });
+        const place = { order, folder: item.folder ?? [], depth: item.depth ?? 0 };
+        if (old.order !== order || !sameFolder(old.folder ?? [], place.folder) || (old.depth ?? 0) !== place.depth) await updateUnitMeta(space, old.unit, place);
         continue;
       }
       const unit = await prepared.build();
       const label = old?.unit ?? uniqueLabel(prepared.label, labels);
       labels.add(label);
       if (old) await deleteAssets(unitAssets(await loadUnit(space, old.unit)));
-      const meta: UnitMeta = { space, unit: label, title: unit.title, source: sourceId, order, fetchedAt: new Date().toISOString(), origin: { key: item.key, version: prepared.settle?.(unit) ?? prepared.version } };
+      const meta: UnitMeta = { space, unit: label, title: unit.title, source: sourceId, order, folder: item.folder ?? [], depth: item.depth ?? 0, fetchedAt: new Date().toISOString(), origin: { key: item.key, version: prepared.settle?.(unit) ?? prepared.version } };
       const section: Section = { space, source: sourceId, unit: label, title: unit.title, zyBook: null, chapter: 0, section: 0, subject: null, blocks: unit.blocks };
       await saveSectionUnit(meta, section);
       if (old) res.updated++;
