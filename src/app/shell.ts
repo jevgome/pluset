@@ -681,6 +681,9 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
         const n = g.units.filter((u) => selected.has(u)).length;
         g.box.checked = n > 0 && n === g.units.length;
         g.box.indeterminate = n > 0 && n < g.units.length;
+        // Partly ticked: how many, when that fits in the box (1 to 9); else a dash.
+        if (g.box.indeterminate && n <= 9) g.box.dataset.count = String(n);
+        else delete g.box.dataset.count;
       }
       updateButtons();
     };

@@ -372,7 +372,8 @@ button.icon-btn.is-busy .icon { animation: btn-spin 1s linear infinite; }
   .pluset-shell button:not(.link-button), .pluset-shell select { min-height: 40px; }
   .library__open { padding-top: 8px; padding-bottom: 8px; }
   .library__delete, .pluset-shell button.icon-btn { min-width: 40px; }
-  .pluset-shell input[type='checkbox'] { width: 20px; height: 20px; }
+  .pluset-shell input[type='checkbox'], .library__head input[type='checkbox']:indeterminate { width: 20px; height: 20px; }
+  .library__head input[type='checkbox']:indeterminate[data-count]::after { font-size: 13px; }
 }
 
 /* ---------- Practice panel ---------- */
@@ -410,6 +411,21 @@ button.zy-practice__level:not(:disabled):hover { background: var(--hover); filte
 /* ---------- Library selection & sessions ---------- */
 
 .library__item input[type='checkbox'], .library__head input { margin: 0 6px 0 2px; accent-color: var(--accent); }
+/* A folder with some of its items ticked: how many (1 to 9) in the box, else a dash. Drawn here,
+   as neither Chrome's checkboxes nor Obsidian's show text. */
+.library__head input[type='checkbox']:indeterminate {
+  -webkit-appearance: none; appearance: none; position: relative; box-sizing: border-box; flex: none;
+  width: 16px; height: 16px; border: 1px solid var(--accent); border-radius: 3px; background: var(--accent);
+}
+.library__head input[type='checkbox']:indeterminate::after {
+  content: ''; position: absolute; inset: auto; left: 50%; top: 50%; width: 60%; height: 2px;
+  transform: translate(-50%, -50%); border-radius: 1px; background: var(--accent-text);
+  -webkit-mask-image: none; mask-image: none;
+}
+.library__head input[type='checkbox']:indeterminate[data-count]::after {
+  content: attr(data-count); width: auto; height: auto; border-radius: 0; background: none;
+  color: var(--accent-text); font: 700 11px/1 system-ui, sans-serif;
+}
 /* Pressing a tick and dragging up or down ticks every item passed over (shell.ts): no scrolling from it. */
 input.library__tick { touch-action: none; }
 .practice-start { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
