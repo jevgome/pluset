@@ -411,7 +411,7 @@ button.zy-practice__level:not(:disabled):hover { background: var(--hover); filte
 
 .library__item input[type='checkbox'], .library__head input { margin: 0 6px 0 2px; accent-color: var(--accent); }
 /* Pressing a tick and dragging up or down ticks every item passed over (shell.ts): no scrolling from it. */
-.library__item input.library__tick { touch-action: none; }
+input.library__tick { touch-action: none; }
 .practice-start { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 
 .zy-session { max-width: 820px; margin: 0 auto; }

@@ -218,8 +218,31 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   let openUnit: string | null = null;
   /** The open item's key (class/item) while its reading position is being tracked. */
   let positionKey: string | null = null;
-  /** Units ticked in the library (labels within the current class). */
+  /** Units ticked in the library (labels within the current class), remembered per class on this device. */
   const selected = new Set<string>();
+  const TICKED_KEY = 'pluset:ticked';
+  const readTicked = (): Record<string, string[]> => {
+    try {
+      return JSON.parse(localStorage.getItem(TICKED_KEY) ?? '{}') as Record<string, string[]>;
+    } catch {
+      return {};
+    }
+  };
+  /** The class whose ticks `selected` holds (null until loaded): only those are saved. */
+  let tickedSpace: string | null = null;
+  const loadTicked = (spaceId: string | null) => {
+    if (spaceId === tickedSpace) return;
+    tickedSpace = spaceId;
+    selected.clear();
+    if (spaceId) for (const u of readTicked()[spaceId] ?? []) selected.add(u);
+  };
+  const saveTicked = () => {
+    if (!tickedSpace) return;
+    const all = readTicked();
+    if (selected.size) all[tickedSpace] = [...selected];
+    else delete all[tickedSpace];
+    localStorage.setItem(TICKED_KEY, JSON.stringify(all));
+  };
   /** The open cheat sheet panel, told when the ticked items change. */
   let cheatSheet: { panel: { refreshSections(): void }; el: HTMLElement } | null = null;
 
@@ -285,6 +308,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     const spaces = await listSpaces();
     const current = await getCurrentSpaceId();
     space = current ? await getSpace(current) : null;
+    loadTicked(space?.id ?? null);
     classSelect.replaceChildren(...spaces.map((s) => h('option', { value: s.id }, s.name)));
     if (space) classSelect.value = space.id;
     const has = Boolean(space);
@@ -297,7 +321,6 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
 
   async function switchClass(id: string | null) {
     await setCurrentSpaceId(id);
-    selected.clear();
     syncLog.replaceChildren();
     await refreshClasses();
     await refreshLibrary();
@@ -665,7 +688,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
 
     const itemRow = (m: UnitMeta, depth: number) => {
       const box = h('input', { type: 'checkbox', class: 'library__tick', 'aria-label': `Select ${m.unit}` }) as HTMLInputElement;
-      box.dataset.unit = m.unit;
+      tickUnits.set(box, [m.unit]);
       box.addEventListener('change', () => {
         if (box.checked) selected.add(m.unit);
         else selected.delete(m.unit);
@@ -699,7 +722,8 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     const folderNode = (sourceId: string, f: TreeFolder, depth: number): HTMLElement => {
       const key = [space.id, sourceId, ...f.path].join('\u0000');
       const all = unitsIn(f);
-      const box = h('input', { type: 'checkbox', 'aria-label': `Select all of ${f.name}` }) as HTMLInputElement;
+      const box = h('input', { type: 'checkbox', class: 'library__tick', 'aria-label': `Select all of ${f.name}` }) as HTMLInputElement;
+      tickUnits.set(box, all);
       box.addEventListener('change', () => {
         for (const u of all) (box.checked ? selected.add(u) : selected.delete(u));
         showTicks();
@@ -788,10 +812,13 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
 
   /** Shows the library's ticks again (set by libraryContent). */
   let libraryTicks = () => {};
+  /** The items each library checkbox ticks: an item's own, or everything in a folder or source. */
+  const tickUnits = new WeakMap<HTMLInputElement, string[]>();
 
-  // Press on an item's checkbox and drag up or down: every item passed over is ticked (or
-  // unticked) like the first one. Dragging back undoes the ones left behind.
-  let tickDrag: { boxes: HTMLInputElement[]; from: number; to: number; on: boolean; before: boolean[]; pointer: number } | null = null;
+  // Press on an item's or a folder's checkbox and drag up or down: every row passed over is
+  // ticked (or unticked) like the first one, a folder with all that's in it. Dragging back undoes
+  // the ones left behind.
+  let tickDrag: { boxes: HTMLInputElement[]; from: number; to: number; on: boolean; before: Set<string>; pointer: number } | null = null;
   let swallowClick = false;
   libraryEl.addEventListener(
     'pointerdown',
@@ -802,7 +829,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       const boxes = [...libraryEl.querySelectorAll<HTMLInputElement>('input.library__tick')].filter((b) => b.getClientRects().length);
       const from = boxes.indexOf(box);
       if (from < 0) return;
-      tickDrag = { boxes, from, to: from, on: !box.checked, before: boxes.map((b) => selected.has(b.dataset.unit!)), pointer: e.pointerId };
+      tickDrag = { boxes, from, to: from, on: !box.checked, before: new Set(selected), pointer: e.pointerId };
       swallowClick = true; // the click that ends the press would toggle it back
       applyTickDrag();
     },
@@ -812,18 +839,16 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     if (!tickDrag) return;
     const { boxes, from, to, on: tick, before } = tickDrag;
     const [lo, hi] = from < to ? [from, to] : [to, from];
-    boxes.forEach((b, i) => {
-      const want = i >= lo && i <= hi ? tick : before[i]!;
-      if (want) selected.add(b.dataset.unit!);
-      else selected.delete(b.dataset.unit!);
-    });
+    selected.clear();
+    for (const u of before) selected.add(u);
+    for (const b of boxes.slice(lo, hi + 1)) for (const u of tickUnits.get(b) ?? []) (tick ? selected.add(u) : selected.delete(u));
     libraryTicks();
   }
   window.addEventListener(
     'pointermove',
     (e) => {
       if (!tickDrag || e.pointerId !== tickDrag.pointer) return;
-      // The item row under the pointer (anywhere across it), or the nearest one above or below.
+      // The item or folder row under the pointer (anywhere across it), or the nearest one above or below.
       const { boxes } = tickDrag;
       let to = tickDrag.to;
       const first = boxes[0]!.getBoundingClientRect();
@@ -831,7 +856,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       if (e.clientY < first.top) to = 0;
       else if (e.clientY > last.bottom) to = boxes.length - 1;
       else {
-        const row = document.elementFromPoint(first.left + first.width / 2, e.clientY)?.closest('li.library__item');
+        const row = document.elementFromPoint(first.left + first.width / 2, e.clientY)?.closest('li.library__item, .library__head');
         const b = row?.querySelector<HTMLInputElement>(':scope > input.library__tick');
         const i = b ? boxes.indexOf(b) : -1;
         if (i >= 0) to = i;
@@ -1026,6 +1051,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
   /* ---------- Practice and study tools ---------- */
 
   function updateButtons() {
+    saveTicked(); // called after every change to the ticks
     const n = selected.size;
     startPracticeBtn.disabled = n === 0;
     setTip(startPracticeBtn, n ? `Practice ${plural(n, 'item')}` : 'Practice the ticked items (tick some first)');
