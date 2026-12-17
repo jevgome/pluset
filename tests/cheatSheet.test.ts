@@ -90,10 +90,12 @@ describe('cheat sheet', () => {
     expect(sheet.missing_topics).toEqual([]);
   });
 
-  it('scopes the request to the guide and the focus', () => {
+  it('scopes the request to the guide and the student instructions', () => {
     const text = cheatSheetInstructions({ hasGuide: true, sections: ['8.4', '8.5'], focus: 'Part B only', columns: 4 });
-    expect(text).toContain('study guide decides');
-    expect(text).toContain('"Part B only"');
+    expect(text).toContain('study guide sets the main topics');
+    expect(text).toContain('practice exam');
+    expect(text).toContain('other important equations from sections 8.4, 8.5');
+    expect(text).toContain('instructions for this sheet: "Part B only"');
     expect(text).toContain('4 narrow columns');
   });
 });

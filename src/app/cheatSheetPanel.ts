@@ -48,7 +48,7 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
   const fileInput = h('input', { type: 'file', accept: STUDY_GUIDE_ACCEPT }) as HTMLInputElement;
   const fileStatus = h('span', { class: 'zy-muted' });
   const sectionsNote = h('p', { class: 'hint' });
-  const focusInput = h('input', { type: 'text', placeholder: 'Optional, e.g. "Exam 2 topics only" or "Part B of the guide"', spellcheck: 'false' }) as HTMLInputElement;
+  const focusInput = h('input', { type: 'text', placeholder: 'Optional, e.g. "Exam 2 topics only" or "every equation this practice exam needs, plus other key ones from the notes"', spellcheck: 'false' }) as HTMLInputElement;
   const paperSelect = h('select', {}, h('option', { value: 'letter' }, 'Letter'), h('option', { value: 'a4' }, 'A4')) as HTMLSelectElement;
   const colsSelect = h('select', {}, ...[3, 4, 5].map((n) => h('option', { value: String(n), ...(n === 4 ? { selected: '' } : {}) }, `${n} columns`))) as HTMLSelectElement;
   const makeBtn = h('button', { type: 'button' }, 'Make cheat sheet') as HTMLButtonElement;
@@ -67,7 +67,7 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
       h('p', { class: 'hint' }, 'Up to two pages, mostly equations with the assumptions and special cases for using them, plus key definitions and concepts. Written by the AI model chosen in AI settings, only from your study guide and the items you tick in the library, pictures included (handwritten notes, slides, figures) when the model reads images.'),
       h('label', { class: 'field' }, h('span', {}, 'Study guide (PDF, Word, text or image)'), h('span', { class: 'cs-file' }, fileInput, fileStatus)),
       h('div', { class: 'field' }, h('span', {}, 'Class material'), sectionsNote),
-      h('label', { class: 'field' }, h('span', {}, 'Cover only'), focusInput),
+      h('label', { class: 'field' }, h('span', {}, 'Instructions'), focusInput),
       h('div', { class: 'cs-options' }, h('label', { class: 'field' }, h('span', {}, 'Paper'), paperSelect), h('label', { class: 'field' }, h('span', {}, 'Layout'), colsSelect)),
       h('div', { class: 'cs-actions' }, makeBtn),
       modelNote,

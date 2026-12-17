@@ -105,10 +105,14 @@ export interface CheatSheetPlan {
 }
 
 export function cheatSheetInstructions(plan: CheatSheetPlan): string {
+  const books = plan.sections.length > 1 ? 's' : '';
   const scope = plan.hasGuide
-    ? `The study guide decides what to cover: include every topic it lists${plan.sections.length ? ', using the book sections for the equations, definitions and conditions behind each topic' : ''}. Skip book material the study guide doesn't ask for unless a listed topic needs it.`
-    : `Cover the most important material of section${plan.sections.length > 1 ? 's' : ''} ${plan.sections.join(', ')}.`;
-  const focus = plan.focus.trim() ? `\n\nThe student asked to cover only this: "${plan.focus.trim()}". Respect it.` : '';
+    ? `The study guide sets the main topics: cover every topic it lists${plan.sections.length ? ', using the book sections for the equations, definitions and conditions behind each topic' : ''}. If it is a practice exam or a problem set, include every equation, definition and condition needed to solve its problems. ${plan.sections.length ? `With room left, add other important equations from section${books} ${plan.sections.join(', ')} that bear on the same topics; the guide's topics come first.` : ''}`.trim()
+    : `Cover the most important material of section${books} ${plan.sections.join(', ')}.`;
+  // The student's own instructions, over the defaults above and below (but never over the rule to use only the materials).
+  const focus = plan.focus.trim()
+    ? `\n\nThe student's instructions for this sheet: "${plan.focus.trim()}". Follow them; where they differ from the guidance above or below on what to cover or how to arrange it, they win. Still use only the materials.`
+    : '';
   return `Make a cheat sheet that prints on at most two pages (${plan.columns} narrow columns per page, small font).
 
 ${scope}${focus}
