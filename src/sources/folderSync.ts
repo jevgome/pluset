@@ -97,7 +97,12 @@ interface Entry {
   under?: string;
   /** A linked PDF, PowerPoint or Word file, imported like Add files does. */
   file?: boolean;
+  /** For a file a note embeds: that note's path (it's shown in the note's folder). */
+  near?: string;
 }
+
+/** The folders a path is in ("Week 1/Lecture.md" → ["Week 1"]). */
+const dirsOf = (path: string) => path.split('/').slice(0, -1).filter(Boolean);
 
 const MAX_DOC_BYTES = 200 * 1024 * 1024;
 
@@ -153,7 +158,7 @@ async function withEmbeddedDocs(entries: Entry[], files: Map<string, FileRef>): 
       const path = resolveImagePath(e.path, target, docPaths);
       if (!path || taken.has(path)) continue;
       taken.add(path);
-      out.push({ key: path, path, heading: null, under: e.under, file: true });
+      out.push({ key: path, path, heading: null, under: e.under, file: true, near: e.near ?? e.path });
     }
   }
   return out;
@@ -196,8 +201,10 @@ export async function syncFolder(
     entries = entries.slice(0, MAX_NOTES);
   }
 
-  const items: SyncItem[] = entries.map(({ key, path, heading, file: isDoc }) => ({
+  const items: SyncItem[] = entries.map(({ key, path, heading, file: isDoc, under, near }) => ({
     key,
+    // In the library: under the index's headings, or in the folders the note is in.
+    folder: useIndex ? (under ? under.split(HEADING_SEP) : []) : dirsOf(near ?? path),
     async prepare() {
       if (isDoc) {
         // A linked or embedded PDF / PowerPoint / Word file: re-imported only when the file changes.

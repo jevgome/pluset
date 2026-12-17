@@ -113,6 +113,28 @@ describe('syncing sections', () => {
     expect(bridge.exported).toEqual(['p1']);
   });
 
+  it('files each page under its section in the library, subpages nested, in OneNote’s order', async () => {
+    const bridge = fakeBridge(items);
+    // One section: the section's name, not the notebook's.
+    await sync(bridge);
+    expect((await listUnits('c1')).map((u) => [u.unit, u.folder, u.depth])).toEqual([
+      ['1.2', ['ME 2232'], 0],
+      ['Tutorial', ['ME 2232'], 1],
+      ['Untitled page', ['ME 2232'], 0],
+    ]);
+    // Two sections in one notebook: each its path below the notebook, in the order chosen.
+    await sync(bridge, [
+      { id: 's-me', path: ['Jeth @ UConn', 'Math', 'ME 2232'] },
+      { id: 's-quick', path: ['Jeth @ UConn', 'Quick Notes'] },
+    ]);
+    expect((await listUnits('c1')).map((u) => [u.unit, u.folder])).toEqual([
+      ['1.2', ['Math', 'ME 2232']],
+      ['Tutorial', ['Math', 'ME 2232']],
+      ['Untitled page', ['Math', 'ME 2232']],
+      ['Clubs', ['Quick Notes']],
+    ]);
+  });
+
   it('keeps the pages when the section can’t be found', async () => {
     let list = items();
     const bridge = fakeBridge(() => list);

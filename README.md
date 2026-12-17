@@ -101,8 +101,12 @@ problems, summaries, cheat sheets and practice history.
    macOS. The helper turns each deck into images of its
    slides, with the slide text tucked under each one. Synced slides already imported as text are
    redrawn on the next sync.
-3. Pick an item in the library to view it. Switch classes with the selector at the top; the
-   **Sources** panel syncs, edits or removes a class's sources.
+3. Pick an item in the library to view it. The library is a tree: each source, then its
+   folders (HuskyCT's folders, the vault's folders or the index note's headings, OneNote's
+   sections with subpages nested, zyBooks chapters), in the source's own order. Click a source
+   or folder's name or arrow to fold it. Its checkbox ticks everything in it; press an item's
+   checkbox and drag up or down to tick (or untick) a run of items. Switch classes with the
+   selector at the top; the **Sources** panel syncs, edits or removes a class's sources.
 
 Data saved before classes existed is moved into one class per zyBooks book automatically.
 

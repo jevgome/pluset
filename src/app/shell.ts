@@ -13,7 +13,7 @@ import { BACKGROUND_KINDS, markSynced, syncedWithin, withSourceLock } from '../s
 import type { SourceAdapter } from '../sources/types';
 import { deleteClass } from './classes';
 import { startPager } from './pager';
-import { fillIcons, iconButton, installTooltips, setTip } from './icons';
+import { fillIcons, iconButton, iconSvg, installTooltips, setTip } from './icons';
 import { h, renderSection, typesetBlock } from './render';
 import { runSession } from './session';
 
@@ -522,8 +522,54 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     }
   }
 
+  /* ---------- Library tree ---------- */
+
+  // Sources and their folders that are folded shut, per class (kept across reloads, on this device).
+  const COLLAPSED_KEY = 'pluset:collapsed';
+  const collapsed = new Set<string>(
+    (() => {
+      try {
+        return JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]') as string[];
+      } catch {
+        return [];
+      }
+    })(),
+  );
+  const saveCollapsed = () => localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed].slice(-500)));
+
+  /** A source or folder in the library, with what's in it in order. */
+  interface TreeFolder {
+    name: string;
+    path: string[];
+    kids: (TreeFolder | UnitMeta)[];
+    folders: Map<string, TreeFolder>;
+  }
+  const isFolder = (k: TreeFolder | UnitMeta): k is TreeFolder => 'kids' in k;
+
+  /** Where an item sits in its source: its folders, or (zyBooks) its chapter. */
+  const folderOf = (m: UnitMeta): string[] => (m.folder?.length ? m.folder : m.zy ? [`Chapter ${m.zy.chapter}`] : []);
+
+  /** The source's items as a tree: folders where their first item is, everything in its order. */
+  function buildTree(name: string, metas: UnitMeta[]): TreeFolder {
+    const root: TreeFolder = { name, path: [], kids: [], folders: new Map() };
+    for (const m of metas) {
+      let at = root;
+      for (const part of folderOf(m)) {
+        let next = at.folders.get(part);
+        if (!next) {
+          next = { name: part, path: [...at.path, part], kids: [], folders: new Map() };
+          at.folders.set(part, next);
+          at.kids.push(next);
+        }
+        at = next;
+      }
+      at.kids.push(m);
+    }
+    return root;
+  }
+  const unitsIn = (f: TreeFolder): string[] => f.kids.flatMap((k) => (isFolder(k) ? unitsIn(k) : [k.unit]));
+
   function libraryContent(space: Space, units: UnitMeta[]): Node[] {
-    const out: Node[] = [];
     const present = new Set(units.map((u) => u.unit));
     for (const k of selected) if (!present.has(k)) selected.delete(k);
     updateButtons();
@@ -531,56 +577,167 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     const bySource = new Map<string, UnitMeta[]>();
     for (const u of units) bySource.set(u.source, [...(bySource.get(u.source) ?? []), u]);
 
+    // Every checkbox, to show the ticks again after any change.
+    const groups: { box: HTMLInputElement; units: string[] }[] = [];
+    const items: { box: HTMLInputElement; unit: string }[] = [];
+    const showTicks = () => {
+      for (const it of items) it.box.checked = selected.has(it.unit);
+      for (const g of groups) {
+        const n = g.units.filter((u) => selected.has(u)).length;
+        g.box.checked = n > 0 && n === g.units.length;
+        g.box.indeterminate = n > 0 && n < g.units.length;
+      }
+      updateButtons();
+    };
+    libraryTicks = showTicks;
+
+    const itemRow = (m: UnitMeta, depth: number) => {
+      const box = h('input', { type: 'checkbox', class: 'library__tick', 'aria-label': `Select ${m.unit}` }) as HTMLInputElement;
+      box.dataset.unit = m.unit;
+      box.addEventListener('change', () => {
+        if (box.checked) selected.add(m.unit);
+        else selected.delete(m.unit);
+        showTicks();
+      });
+      items.push({ box, unit: m.unit });
+      const showTitle = titleAddsToLabel(m.unit, m.title);
+      const open = h('button', { type: 'button', class: 'library__open', title: `${m.unit}${showTitle ? ` ${m.title}` : ''}` }, h('span', { class: 'library__num' }, m.unit), showTitle ? ` ${m.title}` : '');
+      open.dataset.unit = m.unit;
+      if (m.unit === openUnit) open.setAttribute('aria-current', 'true');
+      open.addEventListener('click', () => void openSection(m));
+      // Get it ready while the pointer rests on it, or from the moment the button is pressed.
+      let dwell: ReturnType<typeof setTimeout> | undefined;
+      open.addEventListener('pointerenter', () => (dwell = setTimeout(() => prefetch(m), 120)));
+      open.addEventListener('pointerleave', () => clearTimeout(dwell));
+      open.addEventListener('pointerdown', () => prefetch(m));
+      const del = iconButton('x', `Delete ${m.unit}`, 'library__delete icon-btn--danger');
+      del.addEventListener('click', async () => {
+        if (!(await opts.confirm(`Delete “${m.unit}” from ${space.name}?`))) return;
+        await deleteUnit(m.space, m.unit);
+        if (m.unit === openUnit) showEmpty();
+        if (lastOpen[m.space] === m.unit) rememberOpen(m.space, null);
+        await refreshLibrary();
+      });
+      const li = h('li', { class: 'library__item' }, box, open, del);
+      li.style.setProperty('--depth', String(depth + (m.depth ?? 0)));
+      return li;
+    };
+
+    /** A source or folder: a row to fold it and tick all of it, then what's in it, indented. */
+    const folderNode = (sourceId: string, f: TreeFolder, depth: number): HTMLElement => {
+      const key = [space.id, sourceId, ...f.path].join('\u0000');
+      const all = unitsIn(f);
+      const box = h('input', { type: 'checkbox', 'aria-label': `Select all of ${f.name}` }) as HTMLInputElement;
+      box.addEventListener('change', () => {
+        for (const u of all) (box.checked ? selected.add(u) : selected.delete(u));
+        showTicks();
+      });
+      groups.push({ box, units: all });
+      const toggle = h('button', { type: 'button', class: 'library__fold', 'aria-label': `Fold ${f.name}` });
+      toggle.innerHTML = iconSvg('chevron'); // fixed markup
+      const name = h('span', { class: 'library__folder-name', title: f.name }, f.name);
+      const head = h('div', { class: `library__head${depth ? '' : ' library__book'}` }, toggle, box, name);
+      head.style.setProperty('--depth', String(depth));
+      const list = h('ul', { class: 'library__list' }, ...f.kids.map((k) => (isFolder(k) ? folderNode(sourceId, k, depth + 1) : itemRow(k, depth + 1))));
+      const show = (open: boolean) => {
+        list.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        head.classList.toggle('library__head--shut', !open);
+      };
+      show(!collapsed.has(key));
+      const flip = () => {
+        if (collapsed.has(key)) collapsed.delete(key);
+        else collapsed.add(key);
+        saveCollapsed();
+        show(!collapsed.has(key));
+      };
+      toggle.addEventListener('click', flip);
+      name.addEventListener('click', flip);
+      return h(depth ? 'li' : 'div', { class: 'library__folder' }, head, list);
+    };
+
+    const out: Node[] = [];
     for (const [sourceId, metas] of bySource) {
       const name = space.sources.find((s) => s.id === sourceId)?.name ?? 'Other';
-      const list = h('ul', { class: 'library__list' });
-      const all = h('input', { type: 'checkbox', 'aria-label': `Select all of ${name}` }) as HTMLInputElement;
-      const boxes: HTMLInputElement[] = [];
-      const syncAll = () => {
-        const n = metas.filter((m) => selected.has(m.unit)).length;
-        all.checked = n === metas.length;
-        all.indeterminate = n > 0 && n < metas.length;
-      };
-      all.addEventListener('change', () => {
-        for (const m of metas) (all.checked ? selected.add(m.unit) : selected.delete(m.unit));
-        for (const b of boxes) b.checked = all.checked;
-        updateButtons();
-      });
-      for (const m of metas) {
-        const box = h('input', { type: 'checkbox', 'aria-label': `Select ${m.unit}` }) as HTMLInputElement;
-        box.checked = selected.has(m.unit);
-        box.addEventListener('change', () => {
-          if (box.checked) selected.add(m.unit);
-          else selected.delete(m.unit);
-          syncAll();
-          updateButtons();
-        });
-        boxes.push(box);
-        const showTitle = titleAddsToLabel(m.unit, m.title);
-        const open = h('button', { type: 'button', class: 'library__open', title: `${m.unit}${showTitle ? ` ${m.title}` : ''}` }, h('span', { class: 'library__num' }, m.unit), showTitle ? ` ${m.title}` : '');
-        open.dataset.unit = m.unit;
-        if (m.unit === openUnit) open.setAttribute('aria-current', 'true');
-        open.addEventListener('click', () => void openSection(m));
-        // Get it ready while the pointer rests on it, or from the moment the button is pressed.
-        let dwell: ReturnType<typeof setTimeout> | undefined;
-        open.addEventListener('pointerenter', () => (dwell = setTimeout(() => prefetch(m), 120)));
-        open.addEventListener('pointerleave', () => clearTimeout(dwell));
-        open.addEventListener('pointerdown', () => prefetch(m));
-        const del = iconButton('x', `Delete ${m.unit}`, 'library__delete icon-btn--danger');
-        del.addEventListener('click', async () => {
-          if (!(await opts.confirm(`Delete “${m.unit}” from ${space.name}?`))) return;
-          await deleteUnit(m.space, m.unit);
-          if (m.unit === openUnit) showEmpty();
-          if (lastOpen[m.space] === m.unit) rememberOpen(m.space, null);
-          await refreshLibrary();
-        });
-        list.append(h('li', {}, box, open, del));
-      }
-      syncAll();
-      out.push(h('label', { class: 'library__book' }, all, name), list);
+      out.push(folderNode(sourceId, buildTree(name, metas), 0));
     }
+    showTicks();
     return out;
   }
+
+  /** Shows the library's ticks again (set by libraryContent). */
+  let libraryTicks = () => {};
+
+  // Press on an item's checkbox and drag up or down: every item passed over is ticked (or
+  // unticked) like the first one. Dragging back undoes the ones left behind.
+  let tickDrag: { boxes: HTMLInputElement[]; from: number; to: number; on: boolean; before: boolean[]; pointer: number } | null = null;
+  let swallowClick = false;
+  libraryEl.addEventListener(
+    'pointerdown',
+    (e) => {
+      const box = (e.target as HTMLElement).closest<HTMLInputElement>('input.library__tick');
+      if (!box || e.button !== 0) return;
+      e.preventDefault(); // no text selection, no scrolling with a finger
+      const boxes = [...libraryEl.querySelectorAll<HTMLInputElement>('input.library__tick')].filter((b) => b.getClientRects().length);
+      const from = boxes.indexOf(box);
+      if (from < 0) return;
+      tickDrag = { boxes, from, to: from, on: !box.checked, before: boxes.map((b) => selected.has(b.dataset.unit!)), pointer: e.pointerId };
+      swallowClick = true; // the click that ends the press would toggle it back
+      applyTickDrag();
+    },
+    on,
+  );
+  function applyTickDrag() {
+    if (!tickDrag) return;
+    const { boxes, from, to, on: tick, before } = tickDrag;
+    const [lo, hi] = from < to ? [from, to] : [to, from];
+    boxes.forEach((b, i) => {
+      const want = i >= lo && i <= hi ? tick : before[i]!;
+      if (want) selected.add(b.dataset.unit!);
+      else selected.delete(b.dataset.unit!);
+    });
+    libraryTicks();
+  }
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!tickDrag || e.pointerId !== tickDrag.pointer) return;
+      // The item row under the pointer (anywhere across it), or the nearest one above or below.
+      const { boxes } = tickDrag;
+      let to = tickDrag.to;
+      const first = boxes[0]!.getBoundingClientRect();
+      const last = boxes[boxes.length - 1]!.getBoundingClientRect();
+      if (e.clientY < first.top) to = 0;
+      else if (e.clientY > last.bottom) to = boxes.length - 1;
+      else {
+        const row = document.elementFromPoint(first.left + first.width / 2, e.clientY)?.closest('li.library__item');
+        const b = row?.querySelector<HTMLInputElement>(':scope > input.library__tick');
+        const i = b ? boxes.indexOf(b) : -1;
+        if (i >= 0) to = i;
+      }
+      if (to !== tickDrag.to) {
+        tickDrag.to = to;
+        applyTickDrag();
+      }
+    },
+    on,
+  );
+  const endTickDrag = (e: PointerEvent) => {
+    if (!tickDrag || e.pointerId !== tickDrag.pointer) return;
+    tickDrag = null;
+    setTimeout(() => (swallowClick = false), 0);
+  };
+  window.addEventListener('pointerup', endTickDrag, on);
+  window.addEventListener('pointercancel', endTickDrag, on);
+  libraryEl.addEventListener(
+    'click',
+    (e) => {
+      if (!swallowClick || !(e.target as HTMLElement).matches('input.library__tick')) return;
+      swallowClick = false;
+      e.preventDefault(); // keeps the tick the drag set
+    },
+    { ...on, capture: true },
+  );
 
   /* ---------- Reading position ---------- */
 

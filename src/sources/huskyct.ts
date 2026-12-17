@@ -126,6 +126,7 @@ async function syncCourse(space: string, sourceId: string, c: HuskyConfig, onPro
       return [
         {
           key: f.key,
+          folder: f.path,
           prepare: async () => ({
             ...fileVersion(f.version, f.fileName, mode),
             label: baseName(f.fileName),
@@ -143,6 +144,8 @@ async function syncCourse(space: string, sourceId: string, c: HuskyConfig, onPro
       names.set(key, `${f.fileName} › ${entry}`);
       return {
         key,
+        // In a folder named after the zip (and the zip's own folders).
+        folder: [...f.path, f.fileName.replace(ZIP, ''), ...entry.split('/').slice(0, -1).filter(Boolean)],
         prepare: async () => {
           // The zip couldn't be read this time: keep what it brought in before.
           const kept = zip.keep?.get(key);

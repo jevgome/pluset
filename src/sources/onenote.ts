@@ -102,6 +102,12 @@ async function syncSections(bridge: OneNoteBridge, space: string, sourceId: stri
   const paths = itemPaths(items);
   let complete = true;
   const pages: OneNoteItem[] = [];
+  // Each page in the library under its section's path, less what every chosen section shares
+  // (the notebook, when they're all in one), but always its section's name.
+  const folders = new Map<string, string[]>();
+  const sectionPaths = c.sections.map((ref) => ref.path);
+  let shared = 0;
+  while (sectionPaths.every((p) => p.length - 1 > shared && p[shared] === sectionPaths[0]![shared])) shared++;
   for (const ref of c.sections) {
     const section = findSection(items, ref, paths);
     if (!section) {
@@ -110,10 +116,19 @@ async function syncSections(bridge: OneNoteBridge, space: string, sourceId: stri
     } else if (section.locked) {
       complete = false;
       res.failed.push(`${ref.path.join(' › ')}: locked with a password. Unlock it in OneNote, then sync again.`);
-    } else pages.push(...sectionPages(items, section.id));
+    } else {
+      const folder = (paths.get(section.id) ?? ref.path).slice(Math.min(shared, ref.path.length - 1));
+      for (const p of sectionPages(items, section.id)) {
+        pages.push(p);
+        folders.set(p.id, folder);
+      }
+    }
   }
   const syncItems: SyncItem[] = pages.map((p) => ({
     key: p.id,
+    folder: folders.get(p.id),
+    // Subpages (level 2 and 3) sit under the page before them, as in OneNote.
+    depth: Math.max(0, Math.min(2, (Number(p.level) || 1) - 1)),
     prepare: async () => ({
       version: pageVersion(p),
       label: pageLabel(p),
