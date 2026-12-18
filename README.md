@@ -295,6 +295,25 @@ Chrome only lets extensions screenshot a tab after their own shortcut or toolbar
 on-page button sends text only. To change the shortcut, go to `chrome://extensions/shortcuts`. (It
 used to be Alt+Shift+A, which Chrome keeps for itself, so it never worked.)
 
+## Assistant
+
+In the Pluset app, click the round chat button at the bottom right of the reading pane and tell
+Pluset what you want, in your own words: "what do I need on the final for a B?", "open 8.4 and 8.5
+side by side", "play the second animation in 3.2", "make a 1-page cheat sheet of chapters 4–6",
+"which lecture covers Bernoulli?", "make 5 practice problems from what I have ticked". It looks
+things up (lists and searches the class's items, reads up to 6 at a time, checks your HuskyCT
+grades) and works the screen for you (switches class, opens items or shows them next to each other,
+ticks items, plays animations, opens the grade calculator, starts a cheat sheet, summaries,
+generated problems or practice). It shows each thing it does as it goes, and answers with math and
+figures like Ask. The Stop button cancels it, and New chat starts over.
+
+It uses **Model for the assistant (chat)** in AI settings (Sonnet by default: quick enough to steer
+the screen; pick Opus for harder questions). Each step is one request to the model: a question that
+needs no tools takes one step, and one that searches, reads and then acts usually takes two or
+three. With Claude Code, each step starts its own `claude -p`, which adds a few seconds per step.
+The chat lasts until you close Pluset. Earlier turns are sent as their answers and a list of what was
+done, not everything that was read.
+
 ## Show answer buttons on zyBooks pages
 
 On any section page at learn.zybooks.com, each question of a participation activity gets

@@ -44,6 +44,21 @@ export function huskyCourses(space: Space): { name: string; ref: CourseRef }[] {
     .filter((c): c is { name: string; ref: CourseRef } => c.ref !== null);
 }
 
+/** A gradebook's items and the syllabus's planned ones, each placed in a group of the breakdown. */
+export function placeGradeItems(s: GradingScheme, items: GradebookItem[]): (CalcItem & { item?: GradebookItem; planned?: boolean; guessed?: boolean })[] {
+  const placed = items.filter((i) => i.id in s.assign).map((i) => ({ name: i.name, group: s.assign[i.id]! }));
+  const fromBook = items.map((i) => {
+    const known = i.id in s.assign;
+    const group = known ? s.assign[i.id]! : (guessGroup(i.name, placed) ?? '');
+    return { key: i.id, name: i.name, group, possible: i.possible, score: i.score, exempt: i.exempt, item: i, guessed: !known };
+  });
+  // A planned item gives way once the gradebook has it (the final exam's column shows up).
+  const planned = s.planned
+    .filter((p) => !fromBook.some((b) => b.group === p.group && sameItem(b.name, p.name)))
+    .map((p) => ({ key: `planned:${p.id}`, name: p.name, group: p.group, possible: p.possible, score: null, planned: true }));
+  return [...fromBook, ...planned];
+}
+
 export function mountGrades(panel: HTMLElement, space: Space): void {
   const courses = huskyCourses(space);
   let course = courses[0] ?? null;
@@ -95,21 +110,7 @@ export function mountGrades(panel: HTMLElement, space: Space): void {
   /* ---------- What's computed ---------- */
 
   /** Gradebook items and planned ones, each placed in a group. */
-  function calcItems(): (CalcItem & { item?: GradebookItem; planned?: boolean; guessed?: boolean })[] {
-    const s = file.scheme;
-    if (!s) return [];
-    const placed = items.filter((i) => i.id in s.assign).map((i) => ({ name: i.name, group: s.assign[i.id]! }));
-    const fromBook = items.map((i) => {
-      const known = i.id in s.assign;
-      const group = known ? s.assign[i.id]! : (guessGroup(i.name, placed) ?? '');
-      return { key: i.id, name: i.name, group, possible: i.possible, score: i.score, exempt: i.exempt, item: i, guessed: !known };
-    });
-    // A planned item gives way once the gradebook has it (the final exam's column shows up).
-    const planned = s.planned
-      .filter((p) => !fromBook.some((b) => b.group === p.group && sameItem(b.name, p.name)))
-      .map((p) => ({ key: `planned:${p.id}`, name: p.name, group: p.group, possible: p.possible, score: null, planned: true }));
-    return [...fromBook, ...planned];
-  }
+  const calcItems = () => (file.scheme ? placeGradeItems(file.scheme, items) : []);
 
   const scenario = (): Scenario => ({ choices: file.choices, exam: file.exam });
 

@@ -604,3 +604,42 @@ button.link-button--danger { color: var(--error); }
 .vault-setup h2 { margin: 0; }
 .vault-setup button { align-self: flex-start; }
 .vault-setup progress { width: 100%; }
+
+/* ---------- Side by side (the assistant's compare) ---------- */
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; height: calc(100% - 8px); max-width: none; }
+.compare__col { min-height: 0; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; }
+@container (max-width: 700px) { .compare { grid-template-columns: minmax(0, 1fr); height: auto; } .compare__col { overflow: visible; } }
+
+/* ---------- The assistant ---------- */
+/* Above the bottom-right corner, where the app page's Ask button sits. */
+.agent-fab:not([hidden]) {
+  position: absolute; right: 18px; bottom: 72px; z-index: 15; width: 44px; height: 44px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-text); box-shadow: var(--shadow);
+}
+.agent-fab:not([hidden]):hover { background: var(--accent); color: var(--accent-text); filter: brightness(1.08); }
+.agent:not([hidden]) {
+  position: absolute; right: 16px; bottom: 68px; z-index: 25; display: flex; flex-direction: column;
+  width: min(420px, calc(100% - 32px)); height: min(640px, calc(100% - 84px));
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden;
+}
+.agent__head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--border); }
+.agent__title { font-weight: 600; }
+.agent__log { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.agent__welcome { color: var(--muted); font-size: 0.92rem; }
+.agent__chips { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.agent__chip { text-align: left; font-size: 0.85rem; }
+.agent__msg { max-width: 100%; overflow-wrap: anywhere; }
+.agent__msg--student { align-self: flex-end; max-width: 85%; padding: 8px 12px; border-radius: 12px 12px 4px 12px; background: var(--active); white-space: pre-wrap; }
+.agent__msg--assistant { align-self: stretch; }
+.agent__steps { margin: 0 0 6px; font-size: 0.82rem; }
+.agent__note { font-style: italic; }
+.agent__answer > :first-child { margin-top: 0; }
+.agent__meta { margin: 6px 0 0; font-size: 0.75rem; color: var(--faint); }
+.agent__form { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px 4px; border-top: 1px solid var(--border); }
+.agent__input { flex: 1; resize: none; max-height: 160px; font: inherit; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg); color: var(--text); }
+.agent__send { flex: none; }
+.agent__model { margin: 0; padding: 2px 14px 8px; font-size: 0.72rem; color: var(--faint); }
+@container (max-width: 700px) {
+  .agent:not([hidden]) { inset: 0; width: auto; height: auto; border-radius: 0; border: 0; }
+  .agent:not([hidden]) .agent__model { padding-bottom: 60px; }
+}

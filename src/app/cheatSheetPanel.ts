@@ -44,7 +44,14 @@ export interface CheatSheetPanel {
   refreshSections(): void;
 }
 
-export function mountCheatSheet(panel: HTMLElement, space: string, getSections: () => Promise<Section[]>): CheatSheetPanel {
+/** What the assistant fills in before making a sheet (and whether to start right away). */
+export interface CheatSheetPreset {
+  instructions?: string;
+  pages?: number;
+  start?: boolean;
+}
+
+export function mountCheatSheet(panel: HTMLElement, space: string, getSections: () => Promise<Section[]>, preset?: CheatSheetPreset): CheatSheetPanel {
   injectCss();
   let guide: StudyGuide | null = null;
 
@@ -200,9 +207,12 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
     }
   });
 
+  if (preset?.instructions) focusInput.value = preset.instructions;
+  if (preset?.pages && PAGE_CHOICES.includes(preset.pages)) pagesSelect.value = String(preset.pages);
   void refreshSections();
   void refreshModel();
   void refreshSaved();
+  if (preset?.start) makeBtn.click();
   return { refreshSections: () => void refreshSections() };
 }
 

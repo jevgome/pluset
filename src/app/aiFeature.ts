@@ -4,6 +4,7 @@
 import { aiEnabled, watchAiEnabled } from '../ai/enabled';
 import { listAiProblems } from '../ai/store';
 import { runGeneration } from './aiGenerate';
+import { mountAgentPanel } from './agentPanel';
 import { aiSectionPanel } from './aiSectionPanel';
 import { mountAiSettings } from './aiSettingsPanel';
 import { mountCheatSheet } from './cheatSheetPanel';
@@ -19,4 +20,5 @@ export const aiFeature: AiFeature = {
   runGeneration,
   runSummaries,
   mountCheatSheet,
+  mountAgent: mountAgentPanel,
 };

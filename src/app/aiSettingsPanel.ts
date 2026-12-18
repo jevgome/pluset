@@ -31,7 +31,7 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
       const models = providerMeta(id).models;
       // "None" has no models: keep the chosen ones for when AI is turned back on.
       const keep = (m: string) => (!models.length || models.some((x) => x.id === m) ? m : models[0]!.id);
-      void update({ provider: id, generatorModel: keep(s.generatorModel), reviewerModel: keep(s.reviewerModel) }, true);
+      void update({ provider: id, generatorModel: keep(s.generatorModel), reviewerModel: keep(s.reviewerModel), assistantModel: keep(s.assistantModel) }, true);
     });
 
     if (s.provider === 'none') {
@@ -43,7 +43,7 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
     keyInput.value = s.apiKeys[s.provider] ?? '';
     keyInput.addEventListener('change', () => void update({ apiKeys: { ...s.apiKeys, [s.provider]: keyInput.value.trim() } }));
 
-    const modelSelect = (id: string, value: string, field: 'generatorModel' | 'reviewerModel') => {
+    const modelSelect = (id: string, value: string, field: 'generatorModel' | 'reviewerModel' | 'assistantModel') => {
       const sel = h('select', { id }) as HTMLSelectElement;
       for (const m of meta.models) sel.append(h('option', { value: m.id }, m.label));
       sel.value = meta.models.some((m) => m.id === value) ? value : meta.models[0]!.id;
@@ -122,6 +122,7 @@ export async function mountAiSettings(container: HTMLElement): Promise<void> {
       ...providerFields,
       h('label', { class: 'field' }, h('span', {}, 'Model that writes (problems, summaries, cheat sheets)'), modelSelect('ai-gen-model', s.generatorModel, 'generatorModel')),
       h('label', { class: 'field' }, h('span', {}, 'Model that reviews problems'), modelSelect('ai-rev-model', s.reviewerModel, 'reviewerModel')),
+      h('label', { class: 'field' }, h('span', {}, 'Model for the assistant (chat)'), modelSelect('ai-agent-model', s.assistantModel, 'assistantModel')),
       h('label', { class: 'field' }, h('span', {}, 'Effort'), effortSelect),
       h('p', { class: 'hint' }, 'How long the model thinks before answering. Lower is faster and uses less of your plan or budget, but may miss details.'),
       h('label', { class: 'field' }, h('span', {}, 'Sections at once'), parallelSelect),

@@ -20,6 +20,8 @@ export interface AiSettings {
   helperUrl: string;
   generatorModel: string;
   reviewerModel: string;
+  /** The assistant's model: it takes several quick steps per message, so a fast one by default. */
+  assistantModel: string;
   /** Attach the book's figure images so the AI can see them (costs more tokens). */
   sendImages: boolean;
   /** Claude: if a request is declined, automatically retry on a fallback model. */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: AiSettings = {
   helperUrl: DEFAULT_HELPER_URL,
   generatorModel: 'claude-opus-5-5',
   reviewerModel: 'claude-opus-5-5',
+  assistantModel: 'claude-sonnet-5-5',
   sendImages: true,
   fallbacks: true,
   effort: 'default',

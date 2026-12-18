@@ -11,6 +11,8 @@ import { deleteUnit, listUnits, loadUnit, type UnitMeta } from '../core/storage'
 import type { StoredAiProblem } from '../ai/store';
 import { BACKGROUND_KINDS, markSynced, syncedWithin, withSourceLock } from '../sources/syncLock';
 import type { SourceAdapter } from '../sources/types';
+import type { AgentHost } from '../agent/tools';
+import type { CheatSheetPreset } from './cheatSheetPanel';
 import { deleteClass } from './classes';
 import { startPager } from './pager';
 import { applyZoom } from './zoom';
@@ -31,6 +33,8 @@ export interface SourcesFeature {
 }
 
 export interface AiFeature {
+  /** The assistant's chat, in `dock`, working the screen through `host`. */
+  mountAgent(dock: HTMLElement, host: AgentHost, close: () => void): { focus(): void };
   mountSettings(el: HTMLElement): void | Promise<void>;
   enabled(): Promise<boolean>;
   watchEnabled(onChange: (on: boolean) => void): void;
@@ -39,7 +43,7 @@ export interface AiFeature {
   sectionPanel(section: Section): HTMLElement;
   runGeneration(el: HTMLElement, sections: Section[], count: number): Promise<unknown>;
   runSummaries(el: HTMLElement, sections: Section[]): Promise<void>;
-  mountCheatSheet(el: HTMLElement, space: string, sections: () => Promise<Section[]>): { refreshSections(): void };
+  mountCheatSheet(el: HTMLElement, space: string, sections: () => Promise<Section[]>, preset?: CheatSheetPreset): { refreshSections(): void };
 }
 
 /** Grade target: what an exam needs for a letter grade (classes with a HuskyCT source). */
@@ -148,6 +152,8 @@ const LAYOUT = `
   <main data-id="viewer" class="viewer">
     <div class="empty"><h2>Nothing open yet</h2><p>Loading…</p></div>
   </main>
+  <button data-id="agent-open" type="button" class="agent-fab ai-only" data-icon="chat" data-tip="Assistant: ask, or tell Pluset what to do" hidden></button>
+  <section data-id="agent" class="agent ai-only" aria-label="Assistant" hidden></section>
   <div data-id="scrim" class="scrim" hidden></div>
 </div>
 </div>`;
@@ -1081,7 +1087,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
     return sections;
   }
 
-  startPracticeBtn.addEventListener('click', async () => {
+  async function startPractice() {
     if (!space) return;
     const sections = await selectedSections();
     const problems = ai && includeAiBox.checked && (await ai.enabled()) ? await ai.listProblems(space.id) : [];
@@ -1097,42 +1103,114 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       },
       problems,
     );
-  });
+  }
+  startPracticeBtn.addEventListener('click', () => void startPractice());
 
-  generateAiBtn.addEventListener('click', async () => {
+  async function generate(count: number) {
     if (!ai) return;
     const sections = await selectedSections();
     const el = aiPanel();
     markOpen();
     generateAiBtn.disabled = true;
     try {
-      await ai.runGeneration(el, sections, Number(genCountSelect.value));
+      await ai.runGeneration(el, sections, count);
     } finally {
       updateButtons();
     }
-  });
+  }
+  generateAiBtn.addEventListener('click', () => void generate(Number(genCountSelect.value)));
 
-  summarizeBtn.addEventListener('click', async () => {
+  async function summarize() {
     if (!ai) return;
     const sections = await selectedSections();
     const el = aiPanel();
     markOpen();
     await ai.runSummaries(el, sections);
-  });
+  }
+  summarizeBtn.addEventListener('click', () => void summarize());
 
-  classGradesBtn.addEventListener('click', () => {
-    if (!space || !opts.grades) return;
+  function showGrades(): boolean {
+    if (!space || !opts.grades?.available(space)) return false;
     const el = viewerPanel();
     markOpen();
     opts.grades.mount(el, space);
-  });
+    return true;
+  }
+  classGradesBtn.addEventListener('click', () => void showGrades());
 
-  cheatSheetBtn.addEventListener('click', () => {
+  function openCheatSheet(preset?: CheatSheetPreset) {
     if (!space || !ai) return;
     const el = aiPanel();
     markOpen();
-    cheatSheet = { el, panel: ai.mountCheatSheet(el, space.id, selectedSections) };
-  });
+    cheatSheet = { el, panel: ai.mountCheatSheet(el, space.id, selectedSections, preset) };
+  }
+  cheatSheetBtn.addEventListener('click', () => openCheatSheet());
+
+  /* ---------- Side by side ---------- */
+
+  /** Shows items next to each other, each column scrolling on its own. */
+  async function showCompare(units: string[]) {
+    if (!space) return;
+    const sections = (await Promise.all(units.map((u) => loadUnit(space!.id, u).catch(() => null)))).filter((x): x is Section => x !== null);
+    const el = viewerPanel();
+    el.className = 'compare';
+    el.append(...sections.map((sec) => h('div', { class: 'compare__col' }, renderSection(sec))));
+    markOpen();
+    topTitle.textContent = units.join(' · ');
+  }
+
+  /* ---------- The assistant ---------- */
+
+  const agentDock = $('agent');
+  const agentOpenBtn = $<HTMLButtonElement>('agent-open');
+  let agentPanel: { focus(): void } | null = null;
+  const metaOf = async (unit: string) => {
+    const m = space ? (await listUnits(space.id)).find((u) => u.unit === unit) : undefined;
+    if (!m) throw new Error(`There’s no item ${unit} in this class.`);
+    return m;
+  };
+  const host: AgentHost = {
+    currentClass: () => space,
+    switchClass: (id) => switchClass(id),
+    openItem: () => openUnit,
+    ticked: () => [...selected],
+    setTicked(units) {
+      selected.clear();
+      for (const u of units) selected.add(u);
+      updateButtons();
+      void refreshLibrary();
+    },
+    open: async (unit) => openSection(await metaOf(unit)),
+    compare: (units) => showCompare(units),
+    async playAnimation(unit, n) {
+      await openSection(await metaOf(unit));
+      if (openUnit !== unit) return `Couldn’t open ${unit}.`;
+      const cards = [...viewer.querySelectorAll<HTMLElement>('.viewer-item .zy-card--animation')];
+      const card = cards[n - 1];
+      if (!card) return cards.length ? `${unit} has only ${cards.length} animation${cards.length === 1 ? '' : 's'}.` : `${unit} has no animations.`;
+      card.scrollIntoView({ block: 'center' });
+      const start = card.querySelector<HTMLButtonElement>('.scene-start');
+      if (!start) return `Animation ${n} of ${unit} can’t be played here; its text description is shown instead.`;
+      start.click();
+      return `Playing animation ${n} of ${unit}.`;
+    },
+    cheatSheet: (instructions, pages) => openCheatSheet({ instructions, pages: pages || undefined, start: true }),
+    summarize: () => void summarize(),
+    generate: (count) => void generate(count),
+    practice: () => void startPractice(),
+    showGrades,
+  };
+  function setAgentOpen(open: boolean) {
+    if (!ai) return;
+    agentDock.hidden = !open;
+    agentOpenBtn.hidden = open;
+    if (open) {
+      agentPanel ??= ai.mountAgent(agentDock, host, () => setAgentOpen(false));
+      agentPanel.focus();
+    } else agentOpenBtn.focus();
+  }
+  if (ai) agentOpenBtn.hidden = false;
+  agentOpenBtn.addEventListener('click', () => setAgentOpen(true), on);
 
   /* ---------- Start ---------- */
 
