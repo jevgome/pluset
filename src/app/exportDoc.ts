@@ -15,10 +15,37 @@ export function downloadFile(name: string, blob: Blob) {
 
 let katexCssPromise: Promise<string> | null = null;
 
-/** KaTeX's CSS from the page's stylesheets, with its woff2 fonts inlined so the file works offline. */
+/**
+ * KaTeX's CSS from the page's stylesheets, with its woff2 fonts inlined so the file works offline.
+ * In Obsidian every rule is nested in `.pluset-view { … }` (vite.obsidian.config.ts) and the fonts
+ * are already data: URLs: the nested rules are taken out of that scope (the saved page has no
+ * .pluset-view), and inlined fonts are kept as they are.
+ */
 export function katexCss(): Promise<string> {
   katexCssPromise ??= (async () => {
     const out: string[] = [];
+    const collect = async (rules: CSSRuleList, base: string) => {
+      for (const rule of [...rules]) {
+        if (rule instanceof CSSFontFaceRule) {
+          if (!/KaTeX/i.test(rule.style.getPropertyValue('font-family'))) continue;
+          if (/url\(\s*["']?data:font\/woff2/i.test(rule.cssText)) {
+            out.push(rule.cssText);
+            continue;
+          }
+          const m = /url\(\s*["']?([^"')]+\.woff2[^"')]*)["']?\s*\)/.exec(rule.cssText);
+          if (!m) continue;
+          const res = await fetch(new URL(m[1]!, base));
+          if (!res.ok) continue;
+          const data = toBase64(new Uint8Array(await res.arrayBuffer()));
+          out.push(rule.cssText.replace(/src\s*:[^;]+;/, `src: url(data:font/woff2;base64,${data}) format("woff2");`));
+        } else if (rule instanceof CSSStyleRule && rule.cssRules.length && !rule.selectorText.includes('.katex')) {
+          // A scope wrapper (Obsidian's .pluset-view): its nested rules, unscoped.
+          await collect(rule.cssRules, base);
+        } else if (rule.cssText.includes('.katex')) {
+          out.push(rule.cssText);
+        }
+      }
+    };
     for (const sheet of [...document.styleSheets]) {
       let rules: CSSRuleList;
       try {
@@ -26,20 +53,7 @@ export function katexCss(): Promise<string> {
       } catch {
         continue;
       }
-      const base = sheet.href ?? document.baseURI;
-      for (const rule of [...rules]) {
-        if (rule instanceof CSSFontFaceRule) {
-          if (!/KaTeX/i.test(rule.style.getPropertyValue('font-family'))) continue;
-          const m = /url\(\s*["']?([^"')]+\.woff2[^"')]*)["']?\s*\)/.exec(rule.cssText);
-          if (!m) continue;
-          const res = await fetch(new URL(m[1]!, base));
-          if (!res.ok) continue;
-          const data = toBase64(new Uint8Array(await res.arrayBuffer()));
-          out.push(rule.cssText.replace(/src\s*:[^;]+;/, `src: url(data:font/woff2;base64,${data}) format("woff2");`));
-        } else if (rule.cssText.includes('.katex')) {
-          out.push(rule.cssText);
-        }
-      }
+      await collect(rules, sheet.href ?? document.baseURI);
     }
     return out.join('\n');
   })();

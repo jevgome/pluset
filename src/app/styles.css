@@ -549,6 +549,12 @@ details.gr-section > :not(summary) { margin-bottom: 8px; }
 .sm-detail input[type='range'] { width: 100%; accent-color: var(--accent); margin: 4px 0 0; }
 .sm-ticks { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); }
 .cs-toolbar [hidden] { display: none; }
+.cs-revise { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+.cs-revise summary { cursor: pointer; font-weight: 600; }
+.cs-revise__body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.cs-revise textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
+.cs-revise .hint { margin: 0; }
+.cs-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 0.9rem; }
 .cs-over-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 0.9rem; align-self: center; }
 
 /* ---------- Classes and sources ---------- */

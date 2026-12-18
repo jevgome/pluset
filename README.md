@@ -240,6 +240,12 @@ it, and the rest re-flows. **Download PDF** opens the print dialog (choose "Save
 **Download HTML** saves a self-contained file that works offline. Sheets are saved locally and
 can be reopened from **Saved cheat sheets**.
 
+To change a sheet, open **Ask for a change** above it and say what you want ("add the energy
+equation with head loss", "cover everything in this practice exam"). The model revises the sheet
+from what it was made from (its sections, and its study guide, which is kept with the sheet), plus
+any items you tick in the library or files you add. The revision is saved as a new sheet, so the
+one before stays.
+
 The model reads PDF and image study guides directly (with either provider), so scanned pages work
 too. Turn off "Send figure images and PDFs" in AI settings to send only the file's text.
 

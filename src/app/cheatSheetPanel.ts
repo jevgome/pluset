@@ -9,20 +9,24 @@ import {
   deleteCheatSheet,
   generateCheatSheet,
   DEFAULT_PAGES,
+  keepSheetFiles,
   listCheatSheets,
   PAGE_CHOICES,
   readsFiles,
   saveCheatSheet,
+  sheetFiles,
   sheetPages,
   type CheatItem,
+  type CheatSheetResult,
   type Paper,
   type StoredCheatSheet,
 } from '../ai/cheatSheet';
-import { AiError } from '../ai/provider';
-import { createProvider, loadSettings, modelInfo } from '../ai/settings';
+import { AiError, type AiProvider } from '../ai/provider';
+import { createProvider, loadSettings, modelInfo, type AiSettings } from '../ai/settings';
 import { readStudyGuide, STUDY_GUIDE_ACCEPT, type StudyGuide } from '../ai/studyGuide';
 import type { Section } from '../core/model';
 import { sectionLabel } from '../core/model';
+import { loadUnit } from '../core/storage';
 import { h, typeset } from './dom';
 import { downloadFile, escapeHtml, katexCss, printPdf } from './exportDoc';
 
@@ -56,6 +60,7 @@ export interface CheatSheetPreset {
 export function mountCheatSheet(panel: HTMLElement, space: string, getSections: () => Promise<Section[]>, preset?: CheatSheetPreset): CheatSheetPanel {
   injectCss();
   let guide: StudyGuide | null = null;
+  let guideFile: File | null = null;
 
   const fileInput = h('input', { type: 'file', accept: STUDY_GUIDE_ACCEPT }) as HTMLInputElement;
   const fileStatus = h('span', { class: 'zy-muted' });
@@ -91,11 +96,14 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
     output,
   );
 
+  /** Told when the library's ticks change (the open sheet's revise form lists them). */
+  let ticksChanged = () => {};
   const refreshSections = async () => {
     const labels = (await getSections()).map(sectionLabel);
     sectionsNote.textContent = labels.length
       ? `${labels.join(', ')} (ticked in the library)`
       : 'None ticked. Tick items in the library to give the AI their equations and conditions.';
+    ticksChanged();
   };
 
   const refreshModel = async () => {
@@ -104,26 +112,31 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
     modelNote.textContent = `Model: ${label}${readsFiles(s) ? ' (reads PDFs and images directly)' : ' (reads the file’s text)'}. Change it in AI settings.`;
   };
 
+  /** Shows a sheet with its revise form, after `note` (what just happened). */
+  const open = (s: StoredCheatSheet, note: Node[] = []) => showSheet(output, s, [...note, reviseForm(s)]);
+
   const refreshSaved = async () => {
     const list = await listCheatSheets(space);
     saved.hidden = list.length === 0;
     savedList.replaceChildren(
       ...list.map((s) => {
-        const open = h('button', { type: 'button', class: 'library__open' }, s.sheet.title, h('span', { class: 'zy-muted' }, ` · ${new Date(s.createdAt).toLocaleDateString()}${s.sections.length ? ` · ${s.sections.join(', ')}` : ''}`));
-        open.addEventListener('click', () => void showSheet(output, s));
+        const revised = s.revisions?.length ? ` · revised${s.revisions.length > 1 ? ` ×${s.revisions.length}` : ''}` : '';
+        const btn = h('button', { type: 'button', class: 'library__open' }, s.sheet.title, h('span', { class: 'zy-muted' }, ` · ${new Date(s.createdAt).toLocaleDateString()}${s.sections.length ? ` · ${s.sections.join(', ')}` : ''}${revised}`));
+        btn.addEventListener('click', () => void open(s));
         const del = h('button', { type: 'button', class: 'library__delete', title: 'Delete', 'aria-label': `Delete ${s.sheet.title}` }, '×');
         del.addEventListener('click', async () => {
           await deleteCheatSheet(s);
           if (output.dataset.sheet === s.id) output.replaceChildren();
           await refreshSaved();
         });
-        return h('li', {}, open, del);
+        return h('li', {}, btn, del);
       }),
     );
   };
 
   fileInput.addEventListener('change', async () => {
     guide = null;
+    guideFile = null;
     const file = fileInput.files?.[0];
     if (!file) {
       fileStatus.textContent = '';
@@ -132,6 +145,7 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
     fileStatus.textContent = 'Reading…';
     try {
       guide = await readStudyGuide(file);
+      guideFile = file;
       const words = guide.text.split(/\s+/).filter(Boolean).length;
       fileStatus.textContent = [guide.pages && `${guide.pages} page${guide.pages === 1 ? '' : 's'}`, words ? `${words.toLocaleString()} words of text` : guide.image ? 'image' : 'no text found'].filter(Boolean).join(', ');
     } catch (e) {
@@ -140,44 +154,72 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
     }
   });
 
-  makeBtn.addEventListener('click', async () => {
+  /**
+   * Runs one AI request: its progress in `stepsEl`, a Cancel button after `btn` while it runs,
+   * and what went wrong in `statusEl`. `work` makes, saves and shows the sheet.
+   */
+  async function runAi(btn: HTMLButtonElement, stepsEl: HTMLElement, statusEl: HTMLElement, failed: string, work: (run: AiRun) => Promise<void>) {
     const step = (text: string) => {
-      for (const li of steps.querySelectorAll('li[data-active]')) li.removeAttribute('data-active');
-      steps.append(h('li', { 'data-active': 'true' }, text));
+      for (const li of stepsEl.querySelectorAll('li[data-active]')) li.removeAttribute('data-active');
+      stepsEl.append(h('li', { 'data-active': 'true' }, text));
     };
     const settle = () => {
-      for (const li of steps.querySelectorAll('li[data-active]')) li.removeAttribute('data-active');
+      for (const li of stepsEl.querySelectorAll('li[data-active]')) li.removeAttribute('data-active');
     };
-    steps.replaceChildren();
-    status.replaceChildren();
-    const sections = await getSections();
-    await refreshSections();
-    if (!guide && sections.length === 0) {
-      status.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, 'Choose a study guide file or tick some sections in the library first.'));
-      return;
-    }
+    stepsEl.replaceChildren();
+    statusEl.replaceChildren();
     const settings = await loadSettings();
     let provider;
     try {
       provider = createProvider(settings);
     } catch (e) {
-      status.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `${errorMessage(e)} (AI settings are at the bottom of the sidebar.)`));
+      statusEl.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, `${errorMessage(e)} (AI settings are at the bottom of the sidebar.)`));
       return;
     }
-
     const controller = new AbortController();
     const cancel = h('button', { type: 'button', class: 'secondary' }, 'Cancel') as HTMLButtonElement;
     cancel.addEventListener('click', () => controller.abort());
-    makeBtn.disabled = true;
-    makeBtn.after(cancel);
+    btn.disabled = true;
+    btn.after(cancel);
     if (settings.provider === 'claude-code') step('Using Claude Code through the Pluset helper. This can take a few minutes.');
     try {
+      await work({ settings, provider, step, signal: controller.signal });
+      settle();
+    } catch (e) {
+      settle();
+      const msg = e instanceof AiError && e.kind === 'cancelled' ? 'Cancelled.' : `${failed}: ${errorMessage(e)}`;
+      statusEl.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, msg));
+    } finally {
+      cancel.remove();
+      btn.disabled = false;
+    }
+  }
+
+  /** Keeps the files with a new sheet. The sheet is saved even if they can't be (it just can't send them when revised). */
+  const keepFiles = async (id: string, files: File[]) => {
+    try {
+      return files.length ? await keepSheetFiles(space, id, files) : [];
+    } catch (e) {
+      console.warn('Pluset: couldn’t keep the cheat sheet’s files:', e);
+      return [];
+    }
+  };
+
+  makeBtn.addEventListener('click', async () => {
+    const sections = await getSections();
+    await refreshSections();
+    if (!guide && sections.length === 0) {
+      steps.replaceChildren();
+      status.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, 'Choose a study guide file or tick some sections in the library first.'));
+      return;
+    }
+    await runAi(makeBtn, steps, status, 'Couldn’t make the cheat sheet', async ({ settings, provider, step, signal }) => {
       const columns = Number(colsSelect.value);
       const maxPages = Number(pagesSelect.value);
-      const res = await generateCheatSheet({ guide, sections, focus: focusInput.value, columns, pages: maxPages, settings, provider, onProgress: step, signal: controller.signal });
-      settle();
+      const res = await generateCheatSheet({ guide, sections, focus: focusInput.value, columns, pages: maxPages, settings, provider, onProgress: step, signal });
+      const id = crypto.randomUUID();
       const stored: StoredCheatSheet = {
-        id: crypto.randomUUID(),
+        id,
         space,
         createdAt: new Date().toISOString(),
         model: res.model,
@@ -187,27 +229,139 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
         paper: paperSelect.value as Paper,
         columns,
         maxPages,
+        files: await keepFiles(id, guideFile ? [guideFile] : []),
         sheet: res.sheet,
       };
       await saveCheatSheet(stored);
       await refreshSaved();
-      const u = res.usage;
-      const cost = settings.provider === 'claude-code' ? ' · counted toward your Claude plan’s usage' : res.cost === null ? '' : ` · about $${res.cost.toFixed(2)}`;
       const n = res.sheet.groups.reduce((a, g) => a + g.items.length, 0);
       status.replaceChildren(
         h('p', { class: 'status', 'data-tone': 'ok' }, `✓ Made a cheat sheet with ${n} items. It’s saved; you can reopen it below.`),
-        h('p', { class: 'zy-muted' }, `${modelInfo(settings, res.model)?.label ?? res.model} · ${Math.round((u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens) / 1000)}k tokens in, ${Math.round(u.outputTokens / 1000)}k out${cost}`),
+        h('p', { class: 'zy-muted' }, usageLine(settings, res)),
       );
-      await showSheet(output, stored);
-    } catch (e) {
-      settle();
-      const msg = e instanceof AiError && e.kind === 'cancelled' ? 'Cancelled.' : `Couldn’t make the cheat sheet: ${errorMessage(e)}`;
-      status.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, msg));
-    } finally {
-      cancel.remove();
-      makeBtn.disabled = false;
-    }
+      await open(stored);
+    });
   });
+
+  /** Above a sheet: ask for a change, made from the sheet's own materials plus any added now. */
+  function reviseForm(s: StoredCheatSheet): HTMLElement {
+    const request = h('textarea', { rows: '3', placeholder: 'e.g. "Add the energy equation with head loss", "Drop the definitions and use the room for more equations", "Cover everything in the added practice exam"' }) as HTMLTextAreaElement;
+    const kept = s.files ?? [];
+    const guideKept = Boolean(s.guideName) && kept[0] === s.guideName;
+    const uses = [s.sections.length && `section${s.sections.length > 1 ? 's' : ''} ${s.sections.join(', ')}`, ...kept].filter(Boolean).join(' · ');
+    const lost = s.guideName && !guideKept ? ` Its study guide (${s.guideName}) wasn’t kept with it: add the file again below to use it.` : '';
+    const usesNote = h('p', { class: 'hint' }, `Revised from what it was made from: ${uses || 'nothing that was kept'}.${lost}`);
+    const tickBox = h('input', { type: 'checkbox' }) as HTMLInputElement;
+    const tickNote = h('span', { class: 'zy-muted' });
+    const tickLabel = h('label', { class: 'cs-check' }, tickBox, ' Also use the items ticked in the library ', tickNote);
+    const filesInput = h('input', { type: 'file', accept: STUDY_GUIDE_ACCEPT, multiple: '' }) as HTMLInputElement;
+    const btn = h('button', { type: 'button' }, 'Revise') as HTMLButtonElement;
+    const revSteps = h('ol', { class: 'zy-gen__steps' });
+    const revStatus = h('div');
+
+    /** Ticked items the sheet doesn't use yet. */
+    const newTicked = async () => (await getSections()).filter((x) => !s.sections.includes(sectionLabel(x)));
+    const showTicked = async () => {
+      const fresh = await newTicked();
+      tickBox.disabled = fresh.length === 0;
+      if (!fresh.length) tickBox.checked = false;
+      tickNote.textContent = fresh.length ? `(${fresh.map(sectionLabel).join(', ')})` : '(none ticked that it doesn’t already use)';
+    };
+    ticksChanged = () => void showTicked();
+    void showTicked();
+
+    btn.addEventListener('click', async () => {
+      const ask = request.value.trim();
+      if (!ask) {
+        revSteps.replaceChildren();
+        revStatus.replaceChildren(h('p', { class: 'status', 'data-tone': 'error' }, 'Say what to change first.'));
+        request.focus();
+        return;
+      }
+      await runAi(btn, revSteps, revStatus, 'Couldn’t revise the cheat sheet', async ({ settings, provider, step, signal }) => {
+        step('Gathering the sheet’s materials…');
+        // What it was made from: its sections (those still in the library) and its kept files.
+        const sections: Section[] = [];
+        const gone: string[] = [];
+        for (const label of s.sections) {
+          const sec = await loadUnit(s.space, label).catch(() => null);
+          if (sec) sections.push(sec);
+          else gone.push(label);
+        }
+        const keptFiles = await sheetFiles(s);
+        const keptGuide = guideKept && keptFiles[0]?.name === s.guideName ? keptFiles[0]! : null;
+        const oldExtras = keptFiles.filter((f) => f !== keptGuide);
+        // And what's added now.
+        const added: string[] = [];
+        if (tickBox.checked) {
+          const fresh = await newTicked();
+          sections.push(...fresh);
+          if (fresh.length) added.push(`section${fresh.length > 1 ? 's' : ''} ${fresh.map(sectionLabel).join(', ')}`);
+        }
+        const newFiles = [...(filesInput.files ?? [])];
+        for (const f of newFiles) added.push(`the file "${f.name}"`);
+        const read = async (f: File) => {
+          try {
+            return await readStudyGuide(f);
+          } catch (e) {
+            throw new AiError('other', `${f.name}: ${errorMessage(e)}`);
+          }
+        };
+        const guideRead = keptGuide ? await read(keptGuide) : null;
+        const extra = await Promise.all([...oldExtras, ...newFiles].map(read));
+        if (gone.length) step(`No longer in the library, so left out: ${gone.join(', ')}`);
+
+        const res = await generateCheatSheet({
+          guide: guideRead,
+          extra,
+          sections,
+          focus: s.focus,
+          columns: s.columns,
+          pages: sheetPages(s),
+          revise: { sheet: s.sheet, request: ask, added },
+          settings,
+          provider,
+          onProgress: step,
+          signal,
+        });
+        const id = crypto.randomUUID();
+        const revised: StoredCheatSheet = {
+          ...s,
+          id,
+          createdAt: new Date().toISOString(),
+          model: res.model,
+          sections: sections.map(sectionLabel),
+          files: await keepFiles(id, [...keptFiles, ...newFiles]),
+          revisions: [...(s.revisions ?? []), ask],
+          sheet: res.sheet,
+        };
+        await saveCheatSheet(revised);
+        await refreshSaved();
+        const n = res.sheet.groups.reduce((a, g) => a + g.items.length, 0);
+        await open(revised, [
+          h('p', { class: 'status', 'data-tone': 'ok' }, `✓ Revised: ${n} items. Saved as a new cheat sheet; the one before is still under Saved cheat sheets.`),
+          h('p', { class: 'zy-muted' }, usageLine(settings, res)),
+        ]);
+      });
+    });
+
+    return h(
+      'details',
+      { class: 'cs-revise' },
+      h('summary', {}, 'Ask for a change'),
+      h(
+        'div',
+        { class: 'cs-revise__body' },
+        h('label', { class: 'field' }, h('span', {}, 'What to change'), request),
+        usesNote,
+        tickLabel,
+        h('label', { class: 'field' }, h('span', {}, 'Add files (optional: PDF, Word, text or image)'), filesInput),
+        h('div', { class: 'cs-actions' }, btn),
+        revSteps,
+        revStatus,
+      ),
+    );
+  }
 
   if (preset?.instructions) focusInput.value = preset.instructions;
   if (preset?.pages && PAGE_CHOICES.includes(preset.pages)) pagesSelect.value = String(preset.pages);
@@ -219,10 +373,24 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
     const id = preset.open;
     void listCheatSheets(space).then((list) => {
       const s = list.find((x) => x.id === id);
-      if (s) void showSheet(output, s).then(() => output.scrollIntoView({ block: 'start' }));
+      if (s) void open(s).then(() => output.scrollIntoView({ block: 'start' }));
     });
   }
   return { refreshSections: () => void refreshSections() };
+}
+
+interface AiRun {
+  settings: AiSettings;
+  provider: AiProvider;
+  step: (text: string) => void;
+  signal: AbortSignal;
+}
+
+/** The model, tokens and cost of a request, in one line. */
+function usageLine(settings: AiSettings, res: CheatSheetResult): string {
+  const u = res.usage;
+  const cost = settings.provider === 'claude-code' ? ' · counted toward your Claude plan’s usage' : res.cost === null ? '' : ` · about $${res.cost.toFixed(2)}`;
+  return `${modelInfo(settings, res.model)?.label ?? res.model} · ${Math.round((u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens) / 1000)}k tokens in, ${Math.round(u.outputTokens / 1000)}k out${cost}`;
 }
 
 /** A select of page limits, `value` chosen. */
@@ -391,7 +559,8 @@ function fit(container: HTMLElement, s: StoredCheatSheet, blocks: HTMLElement[])
   return { pt: at(lo), pages };
 }
 
-async function showSheet(output: HTMLElement, s: StoredCheatSheet) {
+/** Shows a sheet in `output`: `top` (messages, the revise form), its toolbar, then its pages. */
+async function showSheet(output: HTMLElement, s: StoredCheatSheet, top: Node[] = []) {
   output.dataset.sheet = s.id;
   const pdfBtn = h('button', { type: 'button' }, 'Download PDF') as HTMLButtonElement;
   const htmlBtn = h('button', { type: 'button', class: 'secondary' }, 'Download HTML') as HTMLButtonElement;
@@ -411,6 +580,7 @@ async function showSheet(output: HTMLElement, s: StoredCheatSheet) {
     : null;
   const pagesEl = h('div', { class: 'cs-pages' });
   output.replaceChildren(
+    ...top,
     h('div', { class: 'cs-toolbar' }, pdfBtn, htmlBtn, paperSelect, colsSelect, pagesSelect, overToggle),
     fitNote,
     missing ?? '',

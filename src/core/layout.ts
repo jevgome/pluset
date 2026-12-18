@@ -68,6 +68,8 @@ export const paths = {
   summaries: (space: string, unit: string) => `${cls(space)}/summaries/${unitName(unit)}.json`,
   cheatSheetsDir: (space: string) => `${cls(space)}/cheatsheets`,
   cheatSheet: (space: string, id: string) => `${cls(space)}/cheatsheets/${encodeName(id)}.json`,
+  /** The files a cheat sheet was made from (its study guide, files added when revising it). */
+  cheatSheetFiles: (space: string, id: string) => `${cls(space)}/cheatsheets/files/${encodeName(id)}`,
   grades: (space: string) => `${cls(space)}/grades.json`,
 };
 

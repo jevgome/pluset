@@ -1,11 +1,13 @@
 // Cheat sheets: the AI condenses a study guide and/or captured book sections into a
 // dense, mostly-equations reference (with each equation's assumptions and special
-// cases) meant to fit on two printed pages. Saved locally so they can be reopened.
+// cases) meant to fit on two printed pages (or as many as chosen). Saved locally so they can be
+// reopened, with the files they were made from, so a sheet can be revised: the student asks for a
+// change, and the model rewrites the sheet from the same materials plus any they add.
 // The model also gets the material's pictures when it can read them (figures, slides, and pages
 // of notes: handwriting has no text, so the picture is all there is of it).
 
 import { writeJson } from '../core/dataStore';
-import { paths } from '../core/layout';
+import { encodeName, paths } from '../core/layout';
 import type { Section } from '../core/model';
 import { dataStore } from '../core/store';
 import { buildBookContext, estimateTokens, type BookImage } from './context';
@@ -59,6 +61,10 @@ export interface StoredCheatSheet {
   maxPages?: number;
   /** Downloads include the pages past maxPages too. */
   includeOver?: boolean;
+  /** Names of the files kept with it (study guide first when there is one), for revising it. Older sheets kept none. */
+  files?: string[];
+  /** The changes asked for, oldest first, when it is a revision of another sheet. */
+  revisions?: string[];
   sheet: CheatSheetContent;
 }
 
@@ -155,10 +161,36 @@ export interface CheatSheetRequest {
   columns: number;
   /** The most printed pages (default 2). */
   pages?: number;
+  /** More files from the student (added when revising), sent after the study guide. */
+  extra?: StudyGuide[];
+  /** Revise this sheet as the student asks, instead of writing a new one. */
+  revise?: Revision;
   settings: AiSettings;
   provider: AiProvider;
   onProgress: (message: string) => void;
   signal?: AbortSignal;
+}
+
+export interface Revision {
+  sheet: CheatSheetContent;
+  /** The change the student asks for. */
+  request: string;
+  /** What was added for this revision (sections, files), to say so. */
+  added: string[];
+}
+
+/** Told after the usual instructions when revising: the sheet as it is, and the change asked for. */
+export function revisionInstructions(r: Revision, pages = DEFAULT_PAGES): string {
+  const current = { title: r.sheet.title, groups: r.sheet.groups, missing_topics: r.sheet.missing_topics };
+  const added = r.added.length ? ` Material added for this revision: ${r.added.join('; ')}.` : '';
+  return `This is a revision. The student already has this cheat sheet, in the format above:
+<current_sheet>
+${JSON.stringify(current)}
+</current_sheet>
+
+The student asks for this change: "${r.request.trim()}"
+
+Return the whole revised sheet. Make the change they ask for, from the materials above.${added} Keep everything the change doesn't touch as it is (same wording, order and grouping), unless something has to go to stay within ${pages === 1 ? 'one page' : `${pages} pages`}. Anything new must still come only from the materials, and where the change asks for something the materials don't have, list it in missing_topics instead of inventing it.`;
 }
 
 export interface CheatSheetResult {
@@ -221,11 +253,13 @@ export function guideContent(guide: StudyGuide, settings: AiSettings, label = `T
 
 export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatSheetResult> {
   const { settings, provider, onProgress, signal } = req;
-  if (!req.guide && req.sections.length === 0) throw new AiError('other', 'Add a study guide or tick some sections in the library first.');
+  const extra = req.extra ?? [];
+  if (!req.guide && req.sections.length === 0 && !extra.length) throw new AiError('other', 'Add a study guide or tick some sections in the library first.');
   const labels = req.sections.map((s) => s.unit);
 
   const content: ContentPart[] = [];
   if (req.guide) content.push(...guideContent(req.guide, settings));
+  for (const file of extra) content.push(...guideContent(file, settings, `Another file from the student, "${file.name}":`));
   let bookTokens = 0;
   let pictures = 0;
   if (req.sections.length) {
@@ -243,11 +277,12 @@ export async function generateCheatSheet(req: CheatSheetRequest): Promise<CheatS
   }
   if (signal?.aborted) throw new AiError('cancelled', 'Cancelled.');
   content.push({ type: 'text', text: cheatSheetInstructions({ hasGuide: Boolean(req.guide), sections: labels, focus: req.focus, columns: req.columns, pages: req.pages }) });
+  if (req.revise) content.push({ type: 'text', text: revisionInstructions(req.revise, req.pages) });
 
-  const what = [req.guide && `the study guide`, labels.length && `section${labels.length > 1 ? 's' : ''} ${labels.join(', ')}`].filter(Boolean).join(' and ');
+  const what = [req.guide && `the study guide`, extra.length && `${extra.length} more file${extra.length === 1 ? '' : 's'}`, labels.length && `section${labels.length > 1 ? 's' : ''} ${labels.join(', ')}`].filter(Boolean).join(', ');
   const size = [bookTokens && `about ${Math.round(bookTokens / 1000)}k tokens of book material`, pictures && `${pictures} picture${pictures === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
   const sizeNote = size ? ` (${size})` : '';
-  onProgress(`Writing the cheat sheet from ${what} with ${modelInfo(settings, settings.generatorModel)?.label ?? settings.generatorModel}${sizeNote}…`);
+  onProgress(`${req.revise ? 'Revising' : 'Writing'} the cheat sheet from ${what} with ${modelInfo(settings, settings.generatorModel)?.label ?? settings.generatorModel}${sizeNote}…`);
   const res = await provider.requestJson({
     model: settings.generatorModel,
     system: CHEAT_SHEET_SYSTEM,
@@ -302,5 +337,30 @@ export async function listCheatSheets(space: string): Promise<StoredCheatSheet[]
 }
 
 export const saveCheatSheet = (s: StoredCheatSheet) => writeJson(dataStore(), paths.cheatSheet(s.space, s.id), s);
-export const deleteCheatSheet = (s: Pick<StoredCheatSheet, 'space' | 'id'>) => dataStore().remove(paths.cheatSheet(s.space, s.id));
+export async function deleteCheatSheet(s: Pick<StoredCheatSheet, 'space' | 'id'>) {
+  await dataStore().remove(paths.cheatSheet(s.space, s.id));
+  await dataStore().remove(paths.cheatSheetFiles(s.space, s.id));
+}
+
+/** Keeps `files` with the sheet (under cheatsheets/files/<id>/); returns their names, as kept. */
+export async function keepSheetFiles(space: string, id: string, files: File[]): Promise<string[]> {
+  const names: string[] = [];
+  for (const file of files) {
+    let name = file.name || 'file';
+    for (let n = 2; names.some((x) => x.toLowerCase() === name.toLowerCase()); n++) name = `${n} ${file.name}`;
+    await dataStore().write(`${paths.cheatSheetFiles(space, id)}/${encodeName(name)}`, new Uint8Array(await file.arrayBuffer()));
+    names.push(name);
+  }
+  return names;
+}
+
+/** The files kept with a sheet, in order; ones that have gone missing are left out. */
+export async function sheetFiles(s: Pick<StoredCheatSheet, 'space' | 'id' | 'files'>): Promise<File[]> {
+  const out: File[] = [];
+  for (const name of s.files ?? []) {
+    const bytes = await dataStore().read(`${paths.cheatSheetFiles(s.space, s.id)}/${encodeName(name)}`);
+    if (bytes) out.push(new File([bytes as Uint8Array<ArrayBuffer>], name));
+  }
+  return out;
+}
 export const deleteSpaceCheatSheets = (space: string) => dataStore().remove(paths.cheatSheetsDir(space));

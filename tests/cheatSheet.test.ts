@@ -1,6 +1,6 @@
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { cheatSheetInstructions, cleanSheet, guideContent, pickImages } from '../src/ai/cheatSheet';
+import { cheatSheetInstructions, cleanSheet, guideContent, pickImages, revisionInstructions } from '../src/ai/cheatSheet';
 import type { BookImage } from '../src/ai/context';
 import { DEFAULT_SETTINGS } from '../src/ai/settings';
 import { docxXmlToText, zipEntryText, type StudyGuide } from '../src/ai/studyGuide';
@@ -98,6 +98,16 @@ describe('cheat sheet', () => {
     expect(text).toContain('instructions for this sheet: "Part B only"');
     expect(text).toContain('4 narrow columns');
     expect(text).toContain('at most two pages');
+  });
+
+  it('asks for the whole sheet back with the change made and the rest kept', () => {
+    const sheet = { title: 'Fluids', groups: [{ heading: 'Bernoulli', items: [] }], missing_topics: [] };
+    const text = revisionInstructions({ sheet, request: 'Add head loss', added: ['section 8.6', 'the file "exam.pdf"'] }, 3);
+    expect(text).toContain('<current_sheet>\n{"title":"Fluids"');
+    expect(text).toContain('The student asks for this change: "Add head loss"');
+    expect(text).toContain('Material added for this revision: section 8.6; the file "exam.pdf".');
+    expect(text).toContain('within 3 pages');
+    expect(text).toContain('missing_topics');
   });
 
   it('sizes the sheet to the page limit', () => {
