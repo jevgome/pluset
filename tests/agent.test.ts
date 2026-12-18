@@ -13,7 +13,7 @@ vi.mock('../src/agent/tools', async (orig) => {
 });
 
 import { MAX_STEPS, runAgent, type ChatTurn } from '../src/agent/agent';
-import { matchItems, type AgentHost } from '../src/agent/tools';
+import { matchItems, sheetText, type AgentHost } from '../src/agent/tools';
 import type { AiProvider } from '../src/ai/provider';
 import { DEFAULT_SETTINGS } from '../src/ai/settings';
 import type { UnitMeta } from '../src/core/storage';
@@ -110,5 +110,23 @@ describe('runAgent', () => {
     c.abort();
     const { provider } = fakeProvider([]);
     await expect(runAgent({ host, history: ask('x'), settings, provider, onStep: () => {}, signal: c.signal })).rejects.toMatchObject({ kind: 'cancelled' });
+  });
+});
+
+describe('sheetText', () => {
+  it('gives every entry with its math, conditions and source', () => {
+    const text = sheetText({
+      id: 'a', space: 's', createdAt: '2026-12-01T10:00:00Z', model: 'm', guideName: 'Exam 2 guide', sections: ['8.4', '8.5'], focus: 'pipes only',
+      paper: 'letter', columns: 4, maxPages: 1,
+      sheet: {
+        title: 'Pipe flow',
+        groups: [{ heading: 'Losses', items: [{ kind: 'equation', name: 'Darcy–Weisbach', latex: 'h_L = f \\frac{L}{D}\\frac{V^2}{2g}', text: 'major head loss', conditions: ['fully developed'], source: '8.4' }] }],
+        missing_topics: ['pumps'],
+      },
+    });
+    expect(text).toContain('"Pipe flow" (2026-12-01; from 8.4, 8.5; study guide "Exam 2 guide"; instructions: pipes only; 1 page limit; 1 entries)');
+    expect(text).toContain('## Losses');
+    expect(text).toContain('- [equation] Darcy–Weisbach: $$h_L = f \\frac{L}{D}\\frac{V^2}{2g}$$ — major head loss (when: fully developed) [8.4]');
+    expect(text).toContain("didn't explain: pumps");
   });
 });

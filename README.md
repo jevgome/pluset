@@ -303,7 +303,8 @@ side by side", "play the second animation in 3.2", "make a 1-page cheat sheet of
 "which lecture covers Bernoulli?", "make 5 practice problems from what I have ticked". It looks
 things up (lists and searches the class's items, reads up to 6 at a time, checks your HuskyCT
 grades) and works the screen for you (switches class, opens items or shows them next to each other,
-ticks items, plays animations, opens the grade calculator, starts a cheat sheet, summaries,
+ticks items, plays animations, opens the grade calculator, reads or opens your saved cheat sheets
+("what's on my exam 2 sheet about pumps?", "show my last cheat sheet"), starts a new cheat sheet, summaries,
 generated problems or practice). It shows each thing it does as it goes, and answers with math and
 figures like Ask. The Stop button cancels it, and New chat starts over.
 

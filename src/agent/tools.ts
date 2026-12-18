@@ -3,6 +3,7 @@
 // sheet...). Looking things up reads Pluset's data directly; the screen is driven through the
 // AgentHost the main screen (shell.ts) provides.
 
+import { listCheatSheets, sheetPages, type StoredCheatSheet } from '../ai/cheatSheet';
 import { buildBookContext, type BookImage } from '../ai/context';
 import { titleAddsToLabel, type Section } from '../core/model';
 import { listSpaces, type Space } from '../core/spaces';
@@ -26,6 +27,8 @@ export interface AgentHost {
   playAnimation(unit: string, n: number): Promise<string>;
   /** Opens the cheat sheet maker for the ticked items, filled in, and starts it. */
   cheatSheet(instructions: string, pages: number): void;
+  /** Opens a saved cheat sheet (by id) of the class shown. */
+  showCheatSheet(id: string): void;
   /** Writes summaries of the ticked items in the viewer. */
   summarize(): void;
   /** Generates `count` practice problems for the ticked items in the viewer. */
@@ -45,6 +48,8 @@ export const TOOL_NAMES = [
   'grades',
   'tick_items',
   'make_cheat_sheet',
+  'cheat_sheets',
+  'show_cheat_sheet',
   'summarize',
   'generate_problems',
   'practice',
@@ -74,6 +79,8 @@ export const TOOL_DOCS = `- list_items: the class's items (label, title, folder)
 - grades: the student's grades in the class (HuskyCT gradebook and the syllabus's breakdown), the grade so far and what the next exam needs; also shows the grade panel. text: a target grade ("A-", "90") or "" for the one they chose.
 - tick_items: ticks exactly these items in the library (what practice, summaries and cheat sheets use).
 - make_cheat_sheet: ticks items and starts making a cheat sheet of them on screen (takes a few minutes; it shows when done). text: instructions for it, or "". number: page limit (1-6, 0 for 2).
+- cheat_sheets: the class's saved cheat sheets. number 0: lists them (numbered, newest first). number n: the full content of sheet n (every equation, definition and condition), to answer from it or compare it with the items.
+- show_cheat_sheet: opens saved cheat sheet \`number\` (from cheat_sheets' list) on screen, where it can be printed or downloaded.
 - summarize: ticks items and writes study notes of them on screen.
 - generate_problems: ticks items and generates \`number\` new practice problems (3, 5 or 8) for them on screen.
 - practice: ticks items and starts a practice session on them.
@@ -176,6 +183,33 @@ function snippet(text: string, terms: string[]): string {
 }
 
 const names = (metas: UnitMeta[]) => metas.map((m) => m.unit).join(', ');
+
+const sheetLine = (s: StoredCheatSheet) =>
+  `"${s.sheet.title}" (${s.createdAt.slice(0, 10)}; ${s.sections.length ? `from ${s.sections.join(', ')}` : 'from no items'}${s.guideName ? `; study guide "${s.guideName}"` : ''}${s.focus.trim() ? `; instructions: ${s.focus.trim().replace(/\s+/g, ' ')}` : ''}; ${sheetPages(s)} page limit; ${s.sheet.groups.reduce((n, g) => n + g.items.length, 0)} entries)`;
+
+function pickSheet(sheets: StoredCheatSheet[], n: number): StoredCheatSheet {
+  const s = sheets[n - 1];
+  if (!s) throw new Error(sheets.length ? `Give number 1 to ${sheets.length} (see cheat_sheets).` : 'This class has no saved cheat sheets.');
+  return s;
+}
+
+/** A saved cheat sheet as text: every entry, with its LaTeX, conditions and source. */
+export function sheetText(s: StoredCheatSheet): string {
+  const out = [`Cheat sheet ${sheetLine(s)}`];
+  for (const g of s.sheet.groups) {
+    out.push(`\n## ${g.heading}`);
+    for (const it of g.items) {
+      const parts = [`- [${it.kind}] ${it.name}`];
+      if (it.latex.trim()) parts.push(`: $$${it.latex.trim()}$$`);
+      if (it.text.trim()) parts.push(` — ${it.text.trim()}`);
+      if (it.conditions.length) parts.push(` (when: ${it.conditions.join('; ')})`);
+      if (it.source.trim()) parts.push(` [${it.source.trim()}]`);
+      out.push(parts.join(''));
+    }
+  }
+  if (s.sheet.missing_topics.length) out.push(`\nTopics from the guide the materials didn't explain: ${s.sheet.missing_topics.join('; ')}`);
+  return out.join('\n');
+}
 
 export async function runTool(host: AgentHost, call: ToolCall): Promise<ToolResult> {
   const space = await findClass(host, call.class);
@@ -287,6 +321,27 @@ export async function runTool(host: AgentHost, call: ToolCall): Promise<ToolResu
         host.cheatSheet(call.text.trim(), call.number || 0);
         return { text: `Started making a cheat sheet of ${ticked.join(', ')} on screen. It takes a few minutes and shows when done; don’t wait for it.`, activity: `Started a cheat sheet of ${ticked.join(', ')}` };
       });
+
+    case 'cheat_sheets': {
+      const sheets = await listCheatSheets(space.id);
+      if (!sheets.length) return { text: `${space.name} has no saved cheat sheets.`, activity: `Looked for ${space.name}’s cheat sheets` };
+      if (!call.number) {
+        return {
+          text: `${space.name}'s saved cheat sheets, newest first:\n${sheets.map((s, i) => `${i + 1}. ${sheetLine(s)}`).join('\n')}`,
+          activity: `Listed ${space.name}’s cheat sheets`,
+        };
+      }
+      const s = pickSheet(sheets, call.number);
+      return { text: sheetText(s), activity: `Read the cheat sheet “${s.sheet.title}”` };
+    }
+
+    case 'show_cheat_sheet': {
+      const s = pickSheet(await listCheatSheets(space.id), call.number);
+      return visible(() => {
+        host.showCheatSheet(s.id);
+        return { text: `Showing "${s.sheet.title}" on screen.`, activity: `Opened the cheat sheet “${s.sheet.title}”` };
+      });
+    }
 
     case 'summarize':
       return visible(() => {

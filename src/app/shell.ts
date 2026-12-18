@@ -1194,6 +1194,7 @@ export function mountShell(root: HTMLElement, opts: ShellOptions): Shell {
       start.click();
       return `Playing animation ${n} of ${unit}.`;
     },
+    showCheatSheet: (id) => openCheatSheet({ open: id }),
     cheatSheet: (instructions, pages) => openCheatSheet({ instructions, pages: pages || undefined, start: true }),
     summarize: () => void summarize(),
     generate: (count) => void generate(count),

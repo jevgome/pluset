@@ -46,6 +46,8 @@ export interface CheatSheetPanel {
 
 /** What the assistant fills in before making a sheet (and whether to start right away). */
 export interface CheatSheetPreset {
+  /** A saved sheet's id, to open it right away. */
+  open?: string;
   instructions?: string;
   pages?: number;
   start?: boolean;
@@ -213,6 +215,13 @@ export function mountCheatSheet(panel: HTMLElement, space: string, getSections: 
   void refreshModel();
   void refreshSaved();
   if (preset?.start) makeBtn.click();
+  if (preset?.open) {
+    const id = preset.open;
+    void listCheatSheets(space).then((list) => {
+      const s = list.find((x) => x.id === id);
+      if (s) void showSheet(output, s).then(() => output.scrollIntoView({ block: 'start' }));
+    });
+  }
   return { refreshSections: () => void refreshSections() };
 }
 
